@@ -3,9 +3,10 @@ class Flame {
 	flamePosX = 50
 	flamePosY = 0
 	flameHeight = 100
-	flameWidth = 230
+	flameWidth = 150
 	fps = 0
 	windSpeed = 0
+	wind = false
 	color = '#ffa500'
 	decayRate = 2.15
 	showMatrix = false
@@ -14,13 +15,13 @@ class Flame {
 	flameEdgeRight = this.flamePosX + this.flameWidth
 	middleOfFlame = this.flamePosX + Math.floor(this.flameWidth / 2)
 	taperSides = true
+	taperSize = 22
+	taperSizeMax = 30
 
 	constructor(options) {
 		options = options ?? {}
 
-		for (let key of Object.keys(options)) {
-			this[key] = options[key]
-		}
+		Object.assign(this, options)
 
 		this.flameEdgeLeft = this.flamePosX
 		this.flameEdgeRight = this.flamePosX + this.flameWidth
@@ -92,12 +93,10 @@ class Pixel {
 	color = '#ffa500'
 	colorGradient = []
 	currentColor = '#ffffff'
-	windSpeed = 0
 	opacity = 100
-	rowsAmount = 1
 	currentRow = 1
-	colsAmount = 1
 	currentCol = 1
+	parentMatrix = ''
 
 	constructor(options) {
 		const { pxSize, rowIndex, colIndex } = options
@@ -115,6 +114,7 @@ class Pixel {
 	updateColor(matrix) {
 		// 1/3 chance for the pixel to update
 		// to make flame grow slower and create sparks
+		this.windSpeed = this.wind ? 1 : 0
 		const shouldUpdate = Math.random() < 1 / 3
 
 		if (!this.flickeringFlame && !shouldUpdate) {
@@ -156,10 +156,19 @@ class Pixel {
 		return (below?.colorIndex ?? last) + decay
 	}
 
-	taperFlameEdgePixels(edgeWidth = 12) {
+	taperFlameEdgePixels() {
+		const taperSize = this.taperSize
+		if (taperSize === 0) {
+			this.taperSides = false
+			return
+		}
+		if (taperSize > 0) {
+			this.taperSides = true
+		}
+
 		const last = this.colorGradient.length - 1
 		const iterations = 4
-		let flameEdge = edgeWidth
+		let flameEdge = this.taperSizeMax - this.taperSize
 		let randomness = 3
 		let colorIndex = this.colorIndex
 
@@ -167,15 +176,39 @@ class Pixel {
 			flameEdge = i ? flameEdge * 2 : flameEdge
 			randomness = i ? randomness / 2 : randomness
 
-			if (this.currentCol < this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
+			if (this.currentCol - 1 < this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
 				colorIndex = Math.min(this.colorIndex + 1, last)
+				if (this.currentRow === 1) {
+					this.colorIndex = Math.min(this.colorIndex + 9, last)
+				}
 			}
-			if (this.currentCol > this.flameWidth - this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
+			if (this.currentCol - 1 > this.flameWidth - this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
 				colorIndex = Math.min(this.colorIndex + 1, last)
+				if (this.currentRow === 1) {
+					this.colorIndex = Math.min(this.colorIndex + 9, last)
+				}
 			}
 		}
 
 		return colorIndex
+	}
+}
+
+class DecayCollector extends Flame {
+	constructor(canvas) {
+		super()
+		// options = options ?? {}
+		// Object.assign(this, options)
+
+		this.flameWidth = canvas.width / this.pxSize
+		this.flameHeight = canvas.height / this.pxSize
+	}
+
+	set(key, val) {
+		this[key] = val
+		if (['flameHeight', 'decayRate', 'color'].includes(key)) {
+			this.initNewGradient()
+		}
 	}
 }
 
@@ -311,6 +344,7 @@ function genMatrix(flameOptions) {
 			flameOptions.colIndex = colIndex
 			flameOptions.rowsAmount = rowsAmount
 			flameOptions.colsAmount = colsAmount
+			flameOptions.parentMatrix = flameOptions.constructor.name
 			const pixel = new Pixel(flameOptions)
 
 			row.push(pixel)
@@ -339,4 +373,4 @@ function initCanvas(matrix, flameOptions) {
 	return canvas
 }
 
-export { Flame, Pixel, genMatrix, initCanvas, runGameLoop, stopGameLoop }
+export { Flame, Pixel, DecayCollector, genMatrix, initCanvas, runGameLoop, stopGameLoop }

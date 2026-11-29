@@ -111,6 +111,9 @@ function setControls(data) {
 		if (dataKey === 'flamePosY') {
 			input.setAttribute('max', canvas.height - data.flameHeight * data.pxSize)
 		}
+		if (dataKey === 'taperSize') {
+			input.setAttribute('max', data.taperSizeMax)
+		}
 	})
 
 	return controls
