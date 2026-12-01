@@ -1,3 +1,5 @@
+import { initDyingSparks } from './flames.js?v=2.0.0'
+
 function initModalDrag(modal) {
 	let dragging = false,
 		offsetX = 0,
@@ -32,18 +34,17 @@ function initModalDrag(modal) {
 }
 
 function initFlameDrag(canvas, genMatrix, initCanvas) {
-	let flame = window.flame
-	let matrix = window.matrix
+	const flame = window.flame
 	let dragging = false
+	let framePending = false
+	let pointer = { x: 0, y: 0 }
 
-	const viewportWidth = window.innerWidth
 	const viewportHeight = window.innerHeight
 
 	let rect = canvas.getBoundingClientRect()
 	let canvasPosX = rect.left
 	let canvasPosY = rect.top
 	let flameHalfX = (flame.flameWidth * flame.pxSize) / 2
-	let flameHalfY = (flame.flameHeight * flame.pxSize) / 2
 
 	canvas.addEventListener('mousedown', (e) => {
 		const clickedOnFlameX =
@@ -59,24 +60,45 @@ function initFlameDrag(canvas, genMatrix, initCanvas) {
 		canvasPosX = rect.left
 		canvasPosY = rect.top
 		flameHalfX = (flame.flameWidth * flame.pxSize) / 2
-		flameHalfY = (flame.flameHeight * flame.pxSize) / 2
 
 		dragging = true
 		canvas.classList.add('dragging')
 	})
 
+	function applyDrag() {
+		framePending = false
+		if (!dragging) return
+
+		const newPosX = Math.round(pointer.x - canvasPosX - flameHalfX)
+		const newPosY = Math.round(viewportHeight - pointer.y - canvasPosY - 20)
+
+		// Nothing to do if the flame did not move
+		if (newPosX === flame.flamePosX && newPosY === flame.flamePosY) return
+
+		// Old matrix becomes a dying matrix before it is replaced
+		initDyingSparks('flamePosX', window.matrix)
+
+		flame.flamePosX = newPosX
+		flame.flamePosY = newPosY
+		flame.updateEdges()
+
+		window.matrix = genMatrix(flame)
+		initCanvas(window.matrix, flame)
+		setControls(flame)
+	}
+
 	document.addEventListener('mousemove', (e) => {
 		if (!dragging) return
 
-		flame.flamePosX = e.clientX - canvasPosX - flameHalfX
-		flame.flamePosY = viewportHeight - e.clientY - canvasPosY - 20
+		pointer = { x: e.clientX, y: e.clientY }
 
-		matrix = genMatrix(flame) // Light fire
-		const canvas = initCanvas(matrix, flame)
-		setControls(window.flame)
+		// At most one new matrix per animation frame
+		if (framePending) return
+		framePending = true
+		requestAnimationFrame(applyDrag)
 	})
 
-	canvas.addEventListener('mouseup', () => {
+	document.addEventListener('mouseup', () => {
 		dragging = false
 		canvas.classList.remove('dragging')
 	})
@@ -119,7 +141,7 @@ function setControls(data) {
 	return controls
 }
 
-function resetControls(genMatrix) {
+function resetControls() {
 	// window.flame = {
 	// 	pxSize: 4,
 	// 	rowsAmount: 128,

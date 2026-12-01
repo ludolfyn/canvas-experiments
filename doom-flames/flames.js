@@ -23,10 +23,7 @@ class Flame {
 
 		Object.assign(this, options)
 
-		this.flameEdgeLeft = this.flamePosX
-		this.flameEdgeRight = this.flamePosX + this.flameWidth
-		this.middleOfFlame = this.flamePosX + Math.floor(this.flameWidth / 2)
-
+		this.updateEdges()
 		this.initNewGradient()
 		console.log(this)
 	}
@@ -38,11 +35,24 @@ class Flame {
 			this.initNewGradient()
 		}
 
+		if (['flamePosX', 'flameWidth'].includes(key)) {
+			this.updateEdges()
+		}
+
 		console.log(key, val)
 	}
 
+	updateEdges() {
+		this.flameEdgeLeft = this.flamePosX
+		this.flameEdgeRight = this.flamePosX + this.flameWidth
+		this.middleOfFlame = this.flamePosX + Math.floor(this.flameWidth / 2)
+	}
+
 	initNewGradient() {
-		const gradientStepsAmount = Math.floor(this.decayRate * (this.flameHeight / this.decayRate / this.decayRate))
+		const gradientStepsAmount = Math.max(
+			3,
+			Math.floor(this.decayRate * (this.flameHeight / this.decayRate / this.decayRate))
+		)
 		this.colorGradient = this.genGradient(this.color, gradientStepsAmount)
 	}
 
@@ -83,6 +93,59 @@ class Flame {
 
 		return gradient
 	}
+
+	genGradient2(hex, steps) {
+		if (steps < 1) return []
+		if (steps === 1) return [hex]
+
+		// Clean and expand 3-digit hex codes to 6-digit
+		let cleanHex = hex.replace('#', '')
+		if (cleanHex.length === 3) {
+			cleanHex = cleanHex
+				.split('')
+				.map((char) => char + char)
+				.join('')
+		}
+
+		// Convert target hex to RGB
+		const target = {
+			r: parseInt(cleanHex.substring(0, 2), 16),
+			g: parseInt(cleanHex.substring(2, 4), 16),
+			b: parseInt(cleanHex.substring(4, 6), 16)
+		}
+
+		const white = { r: 255, g: 255, b: 255 }
+		const black = { r: 0, g: 0, b: 0 }
+
+		// Helper to blend two RGB colors based on a factor (0 to 1)
+		const interpolate = (c1, c2, factor) => ({
+			r: Math.round(c1.r + (c2.r - c1.r) * factor),
+			g: Math.round(c1.g + (c2.g - c1.g) * factor),
+			b: Math.round(c1.b + (c2.b - c1.b) * factor)
+		})
+
+		// Helper to convert RGB back to a 6-digit hex string
+		const toHex = ({ r, g, b }) => '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')
+
+		const scale = []
+		const midPoint = (steps - 1) / 2
+
+		for (let i = 0; i < steps; i++) {
+			let color
+			if (i <= midPoint) {
+				// First half: White -> Target Color
+				const factor = midPoint === 0 ? 0 : i / midPoint
+				color = interpolate(white, target, factor)
+			} else {
+				// Second half: Target Color -> Black
+				const factor = (i - midPoint) / (steps - 1 - midPoint)
+				color = interpolate(target, black, factor)
+			}
+			scale.push(toHex(color))
+		}
+
+		return scale
+	}
 }
 
 class Pixel {
@@ -90,42 +153,74 @@ class Pixel {
 	posY = 0
 	height = 16
 	width = 16
-	color = '#ffa500'
-	colorGradient = []
-	currentColor = '#ffffff'
 	opacity = 100
 	currentRow = 1
 	currentCol = 1
-	parentMatrix = ''
+	rowsAmount = 1
+	colsAmount = 1
+	isDying = false
 
-	constructor(options) {
-		const { pxSize, rowIndex, colIndex } = options
-
-		Object.assign(this, options)
-
+	constructor({ flame, pxSize, posX, posY, rowIndex, colIndex, rowsAmount, colsAmount }) {
+		// Live reference: settings are read from the flame on every update
+		this.flame = flame
+		this.posX = posX
+		this.posY = posY
 		this.width = pxSize
 		this.height = pxSize
+		this.rowsAmount = rowsAmount
+		this.colsAmount = colsAmount
 		this.currentRow = rowIndex + 1
 		this.currentCol = colIndex + 1
-		this.colorIndex = this.colorGradient.length - 1
-		this.currentColor = this.colorGradient[this.colorIndex]
+
+		this.gradientLength = flame.colorGradient.length
+		this.colorIndex = this.gradientLength - 1
+	}
+
+	get colorGradient() {
+		return this.flame.colorGradient
+	}
+
+	get currentColor() {
+		return this.colorGradient[this.colorIndex]
+	}
+
+	get windSpeed() {
+		return this.flame.wind ? 1 : 0
+	}
+
+	// Keeps the relative temperature when the gradient length changes
+	syncGradient() {
+		const length = this.colorGradient.length
+		if (length === this.gradientLength) return
+
+		const oldLast = this.gradientLength - 1
+		const newLast = length - 1
+		this.colorIndex = oldLast > 0 ? Math.round((this.colorIndex * newLast) / oldLast) : newLast
+		this.colorIndex = Math.min(this.colorIndex, newLast)
+		this.gradientLength = length
 	}
 
 	updateColor(matrix) {
+		this.syncGradient()
+
 		// 1/3 chance for the pixel to update
 		// to make flame grow slower and create sparks
-		this.windSpeed = this.wind ? 1 : 0
 		const shouldUpdate = Math.random() < 1 / 3
 
-		if (!this.flickeringFlame && !shouldUpdate) {
+		if (!this.flame.flickeringFlame && !shouldUpdate) {
 			return
 		}
 
 		const last = this.colorGradient.length - 1
-		const flameOffsetForWindOverReach = (this.flameWidth / 4) * this.windSpeed
 
-		// right check - if (this.currentCol > this.colsAmount - flameOffsetForWindOverReach)
-		// left check - if (this.currentCol < flameOffsetForWindOverReach)
+		// Dying matrix: no heat source, no tapering, only decay from below
+		if (this.isDying) {
+			this.colorIndex = Math.min(this.grabColorIndexFromBelow(matrix), last)
+			return
+		}
+
+		const flameOffsetForWindOverReach = (this.flame.flameWidth / 4) * this.windSpeed
+
 		if (this.currentCol > this.colsAmount - flameOffsetForWindOverReach) {
 			// Offset on side of matrix: black if no wind, otherwise continuation of flame
 			this.colorIndex = this.windSpeed ? Math.min(this.grabColorIndexFromBelow(matrix), last) : last
@@ -133,15 +228,13 @@ class Pixel {
 			// First row (bottom): slight flicker at the source
 			this.colorIndex = Math.floor(Math.random() * 3)
 		} else {
-			// Wind effect (applies windSpeed prop)
+			// Wind effect (applies windSpeed)
 			this.colorIndex = Math.min(this.grabColorIndexFromBelow(matrix), last)
 		}
 
-		if (this.taperSides) {
+		if (this.flame.taperSides) {
 			this.colorIndex = this.taperFlameEdgePixels()
 		}
-
-		this.currentColor = this.colorGradient[this.colorIndex]
 	}
 
 	grabColorIndexFromBelow(matrix) {
@@ -149,7 +242,7 @@ class Pixel {
 		const onInThreeChanceHit = Math.random() < 1 / 3
 		const offsetRange = onInThreeChanceHit ? 3 : Math.max(0, 3 - this.windSpeed)
 
-		const decay = Math.floor(Math.random() * this.decayRate)
+		const decay = Math.floor(Math.random() * this.flame.decayRate)
 		const offset = Math.floor(Math.random() * offsetRange) - 1
 		const below = matrix[this.currentRow - 2]?.[this.currentCol - 1 + offset]
 
@@ -157,18 +250,13 @@ class Pixel {
 	}
 
 	taperFlameEdgePixels() {
-		const taperSize = this.taperSize
-		if (taperSize === 0) {
-			this.taperSides = false
-			return
-		}
-		if (taperSize > 0) {
-			this.taperSides = true
-		}
+		const { taperSize, taperSizeMax, flameWidth } = this.flame
+
+		if (!(taperSize > 0)) return this.colorIndex
 
 		const last = this.colorGradient.length - 1
 		const iterations = 4
-		let flameEdge = this.taperSizeMax - this.taperSize
+		let flameEdge = taperSizeMax - taperSize
 		let randomness = 3
 		let colorIndex = this.colorIndex
 
@@ -176,13 +264,13 @@ class Pixel {
 			flameEdge = i ? flameEdge * 2 : flameEdge
 			randomness = i ? randomness / 2 : randomness
 
-			if (this.currentCol - 1 < this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
+			if (this.currentCol - 1 < flameWidth / flameEdge && Math.random() < 1 / randomness) {
 				colorIndex = Math.min(this.colorIndex + 1, last)
 				if (this.currentRow === 1) {
 					this.colorIndex = Math.min(this.colorIndex + 9, last)
 				}
 			}
-			if (this.currentCol - 1 > this.flameWidth - this.flameWidth / flameEdge && Math.random() < 1 / randomness) {
+			if (this.currentCol - 1 > flameWidth - flameWidth / flameEdge && Math.random() < 1 / randomness) {
 				colorIndex = Math.min(this.colorIndex + 1, last)
 				if (this.currentRow === 1) {
 					this.colorIndex = Math.min(this.colorIndex + 9, last)
@@ -212,40 +300,86 @@ class DecayCollector extends Flame {
 	}
 }
 
-function runGameLoop(canvas, getMatrix, getFlameOptions) {
-	const ctx = canvas.getContext('2d')
-	ctx.imageSmoothingEnabled = false
+// Matrices of previous flames that are burning out. Survives initCanvas calls.
+const dyingMatrices = []
+const MAX_DYING_MATRICES = 12
 
+// Used only to convert any CSS color string to RGBA
+const colorCtx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+colorCtx.canvas.width = 1
+colorCtx.canvas.height = 1
+const colorCache = new Map()
+
+function toUint32(color) {
+	let value = colorCache.get(color)
+	if (value === undefined) {
+		colorCtx.clearRect(0, 0, 1, 1)
+		colorCtx.fillStyle = color
+		colorCtx.fillRect(0, 0, 1, 1)
+		const [r, g, b, a] = colorCtx.getImageData(0, 0, 1, 1).data
+		// Little-endian ABGR
+		value = ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
+		colorCache.set(color, value)
+	}
+	return value
+}
+
+// Each matrix gets its own renderer, because buffer size and origin differ per matrix
+function createRenderer() {
 	const offscreen = document.createElement('canvas')
 	const offscreenCtx = offscreen.getContext('2d')
-
-	// Used only to convert any CSS color string to RGBA
-	const colorCtx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
-	colorCtx.canvas.width = 1
-	colorCtx.canvas.height = 1
-	const colorCache = new Map()
-
-	let lastTime = 0
 	let imageData = null
 	let buffer32 = null
 	let rowsAmount = 0
 	let colsAmount = 0
-	let originX = 0
-	let originY = 0
 
-	function toUint32(color) {
-		let value = colorCache.get(color)
-		if (value === undefined) {
-			colorCtx.clearRect(0, 0, 1, 1)
-			colorCtx.fillStyle = color
-			colorCtx.fillRect(0, 0, 1, 1)
-			const [r, g, b, a] = colorCtx.getImageData(0, 0, 1, 1).data
-			// Little-endian ABGR
-			value = ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
-			colorCache.set(color, value)
+	return function render(matrix, ctx, transparentCold) {
+		// (Re)create the buffer if the matrix size changed
+		if (matrix.length !== rowsAmount || matrix[0].length !== colsAmount) {
+			rowsAmount = matrix.length
+			colsAmount = matrix[0].length
+			offscreen.width = colsAmount
+			offscreen.height = rowsAmount
+			imageData = offscreenCtx.createImageData(colsAmount, rowsAmount)
+			buffer32 = new Uint32Array(imageData.data.buffer)
 		}
-		return value
+
+		// Top-left pixel is always the minimum. Read every frame so position changes are picked up.
+		const first = matrix[0][0]
+		const originX = first.posX
+		const originY = first.posY
+
+		for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
+			const row = matrix[rowIndex]
+			for (let colIndex = 0; colIndex < row.length; colIndex++) {
+				const px = row[colIndex]
+
+				// Update px color
+				px.updateColor(matrix)
+
+				// One buffer pixel per matrix pixel
+				const x = Math.round((px.posX - originX) / px.width)
+				const y = Math.round((px.posY - originY) / px.height)
+				const isCold = px.colorIndex >= px.colorGradient.length - 1
+				buffer32[y * colsAmount + x] = transparentCold && isCold ? 0 : toUint32(px.currentColor)
+			}
+		}
+
+		offscreenCtx.putImageData(imageData, 0, 0)
+		ctx.drawImage(offscreen, originX, originY, colsAmount * first.width, rowsAmount * first.height)
 	}
+}
+
+function isBurntOut(matrix) {
+	return matrix.every((row) => row.every((px) => px.colorIndex >= px.colorGradient.length - 1))
+}
+
+function runGameLoop(canvas, getMatrix, getFlameOptions) {
+	const ctx = canvas.getContext('2d')
+	ctx.imageSmoothingEnabled = false
+
+	const renderActive = createRenderer()
+	let lastTime = 0
 
 	function frame(timestamp) {
 		window.gameLoopId = requestAnimationFrame(frame)
@@ -261,48 +395,21 @@ function runGameLoop(canvas, getMatrix, getFlameOptions) {
 
 		const matrix = getMatrix()
 
-		// (Re)create the buffer if the matrix size changed
-		if (matrix.length !== rowsAmount || matrix[0].length !== colsAmount) {
-			rowsAmount = matrix.length
-			colsAmount = matrix[0].length
-			offscreen.width = colsAmount
-			offscreen.height = rowsAmount
-			imageData = offscreenCtx.createImageData(colsAmount, rowsAmount)
-			buffer32 = new Uint32Array(imageData.data.buffer)
-
-			// Top-left corner of the grid on the canvas
-			originX = Infinity
-			originY = Infinity
-			for (const row of matrix) {
-				for (const px of row) {
-					originX = Math.min(originX, px.posX)
-					originY = Math.min(originY, px.posY)
-				}
-			}
-		}
-
-		for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
-			const row = matrix[rowIndex]
-			for (let colIndex = 0; colIndex < row.length; colIndex++) {
-				const px = row[colIndex]
-
-				// Update px color
-				px.updateColor(matrix)
-
-				// One buffer pixel per matrix pixel
-				const x = Math.round((px.posX - originX) / px.width)
-				const y = Math.round((px.posY - originY) / px.height)
-				buffer32[y * colsAmount + x] = toUint32(px.currentColor)
-			}
-		}
-
-		offscreenCtx.putImageData(imageData, 0, 0)
-
-		const first = matrix[0][0]
+		// Clear once per frame
 		ctx.clearRect(0, 0, canvas.width, canvas.height)
-		ctx.drawImage(offscreen, originX, originY, colsAmount * first.width, rowsAmount * first.height)
 
-		// border
+		// Dying matrices first, active flame on top
+		for (const dying of dyingMatrices) {
+			dying.render(dying.matrix, ctx, true)
+		}
+		renderActive(matrix, ctx, dyingMatrices.length > 0)
+
+		// Remove burnt out matrices
+		for (let i = dyingMatrices.length - 1; i >= 0; i--) {
+			if (isBurntOut(dyingMatrices[i].matrix)) dyingMatrices.splice(i, 1)
+		}
+
+		// border (active matrix only)
 		if (flameOptions.showMatrix) {
 			ctx.strokeStyle = '#ffffff'
 			ctx.lineWidth = 0.2
@@ -326,38 +433,34 @@ function stopGameLoop() {
 	}
 }
 
-function genMatrix(flameOptions) {
+function genMatrix(flame) {
 	const matrix = []
-	const { pxSize, flamePosX, flamePosY, flameWidth, flameHeight } = flameOptions
-	const canvas = document.querySelector('canvas')
+	const { pxSize, flamePosX, flamePosY, flameWidth, flameHeight } = flame
 	const colsAmount = Math.floor(flameWidth)
 	const rowsAmount = Math.floor(flameHeight)
 
 	for (let rowIndex = 0; rowIndex < rowsAmount; rowIndex++) {
 		const row = []
 		for (let colIndex = 0; colIndex < colsAmount; colIndex++) {
-			const posX = pxSize * colIndex + flamePosX
-			const posY = pxSize * rowIndex + flamePosY
-			flameOptions.posX = posX
-			flameOptions.posY = posY
-			flameOptions.rowIndex = rowIndex
-			flameOptions.colIndex = colIndex
-			flameOptions.rowsAmount = rowsAmount
-			flameOptions.colsAmount = colsAmount
-			flameOptions.parentMatrix = flameOptions.constructor.name
-			const pixel = new Pixel(flameOptions)
+			const pixel = new Pixel({
+				flame,
+				pxSize,
+				posX: pxSize * colIndex + flamePosX,
+				posY: pxSize * rowIndex + flamePosY,
+				rowIndex,
+				colIndex,
+				rowsAmount,
+				colsAmount
+			})
 
 			row.push(pixel)
 		}
 		matrix.push(row)
 	}
-	// console.log(matrix)
 	return matrix
 }
 
 function initCanvas(matrix, flameOptions) {
-	// console.log('starting loop')
-
 	stopGameLoop()
 
 	const canvas = document.getElementById('c')
@@ -373,4 +476,25 @@ function initCanvas(matrix, flameOptions) {
 	return canvas
 }
 
-export { Flame, Pixel, DecayCollector, genMatrix, initCanvas, runGameLoop, stopGameLoop }
+// Call BEFORE generating the new matrix, passing the current (old) matrix
+function initDyingSparks(inputKey, oldMatrix) {
+	if (!['flameWidth', 'flameHeight', 'flamePosX', 'flamePosY'].includes(inputKey)) return
+	if (!oldMatrix?.length) return
+
+	// Freeze the settings the old flame had. The shallow copy keeps the old colorGradient array.
+	const frozenFlame = { ...oldMatrix[0][0].flame }
+
+	for (const row of oldMatrix) {
+		for (const px of row) {
+			px.flame = frozenFlame
+			px.isDying = true
+		}
+	}
+
+	dyingMatrices.push({ matrix: oldMatrix, render: createRenderer() })
+
+	// Drop the oldest if too many are alive at once (for example while dragging a slider)
+	while (dyingMatrices.length > MAX_DYING_MATRICES) dyingMatrices.shift()
+}
+
+export { Flame, Pixel, DecayCollector, genMatrix, initCanvas, runGameLoop, stopGameLoop, initDyingSparks }
