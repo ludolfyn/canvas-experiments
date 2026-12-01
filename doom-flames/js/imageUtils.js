@@ -12,15 +12,8 @@ function getUint32Color(hex, colorCache) {
 	return val >>> 0
 }
 
-function updatePixelsAndDrawOnBufferCanvas(matrix, bufferCanvas) {
-	// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
-	const rows = matrix.length
-	const cols = matrix[0].length
-	bufferCanvas.width = cols
-	bufferCanvas.height = rows
-
+function updateMatrixPixelsAndCreateImgBuffer(matrix, imgData) {
 	// TODO: this can be created and updated outside of the frame loop <---
-	const imgData = bufferCtx.createImageData(cols, rows)
 	const buf32 = new Uint32Array(imgData.data.buffer)
 	const colorCache = new Map()
 
@@ -30,7 +23,7 @@ function updatePixelsAndDrawOnBufferCanvas(matrix, bufferCanvas) {
 	// 4. Write 1 integer per cell instead of calling fillRect()
 	for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
 		const row = matrix[rowIndex]
-		const rowOffset = rowIndex * cols
+		const rowOffset = rowIndex * row.length
 
 		for (let colIndex = 0; colIndex < row.length; colIndex++) {
 			const px = row[colIndex]
@@ -43,11 +36,26 @@ function updatePixelsAndDrawOnBufferCanvas(matrix, bufferCanvas) {
 			buf32[rowOffset + colIndex] = getUint32Color(hexColor, colorCache)
 		}
 	}
+}
 
-	// 5. Upload the 1x buffer to the small offscreen canvas
+function drawImgBufferOnCanvas(matrix, bufferCanvas) {
+	// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
+	const rows = matrix.length
+	const cols = matrix[0].length
+
+	bufferCanvas.width = cols
+	bufferCanvas.height = rows
+
+	const bufferCtx = bufferCanvas.getContext('2d')
+	const imgData = bufferCtx.createImageData(cols, rows)
+
+	const buff32 = updateMatrixPixelsAndCreateImgBuffer(matrix, imgData)
+
+	//Upload the 1x buffer to the small offscreen canvas
+	// bufferCtx.putImageData(buff32, 0, 0)
 	bufferCtx.putImageData(imgData, 0, 0)
 
 	return bufferCanvas
 }
 
-export { getUint32Color, updatePixelsAndDrawOnBufferCanvas }
+export { getUint32Color, updateMatrixPixelsAndCreateImgBuffer, drawImgBufferOnCanvas }

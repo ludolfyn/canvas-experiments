@@ -193,7 +193,7 @@ class FlameSystem {
 		lastTime = interval ? timestamp - (delta % interval) : timestamp
 
 		// Scale it onto the main canvas on the GPU in one single draw call
-		const bufferCanvas = updatePixelsAndDrawOnBufferCanvas(this.matrix, this.bufferCanvas)
+		const bufferCanvas = drawImgBufferOnCanvas(this.matrix, this.flameBufferCanvas)
 		ctx.clearRect(0, 0, canvas.width, canvas.height)
 		ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 
