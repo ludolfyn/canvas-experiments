@@ -1,3 +1,5 @@
+import { genMatrix } from './flames'
+
 const GEOMETRY_KEYS = ['flameWidth', 'flameHeight', 'posX', 'posY']
 
 class Utils {
@@ -215,11 +217,12 @@ class FlameSystem {
 
 		this.flame = new FlameOptions(options)
 		this.matrix = genMatrix(this.flame)
-		this.sparksCollectorMatrix = new FlameOptions({
+		this.sparksCollector = new FlameOptions({
 			...options,
 			width: this.canvas.width,
 			height: this.canvas.height
 		})
+		this.sparksCollectorMatrix = genMatrix(this.sparksCollector)
 		this.loopId = null
 
 		this.utils = new Utils()
@@ -238,7 +241,7 @@ class FlameSystem {
 		const frame = () => {
 			this.loopId = requestAnimationFrame(frame)
 			// if (this.sparksCollectorIsActive) {
-			// 	// init sparksCollector draw
+			// 	// drawSparksCollector(lastTime)
 			// }
 			lastTime = this.#draw(lastTime)
 		}
@@ -278,6 +281,28 @@ class FlameSystem {
 				}
 			}
 		}
+
+		return lastTime
+	}
+
+	#drawSparksCollector(lastTime) {
+		const { ctx, canvas, matrix, flame } = this
+
+		const fps = flame.fps || 0
+		const interval = fps ? 1000 / fps : 0
+
+		// Throttle frames
+		const delta = timestamp - lastTime
+		if (delta < interval) return
+		lastTime = interval ? timestamp - (delta % interval) : timestamp
+
+		// Scale it onto the main canvas on the GPU in one single draw call
+		const bufferCanvas = this.utils.drawImgBufferOnCanvas(
+			this.sparksCollectorMatrix,
+			this.sparksCollectorBufferCanvas
+		)
+		ctx.clearRect(0, 0, canvas.width, canvas.height)
+		ctx.drawImage(bufferCanvas, 0, 0, bufferCanvas.width * flame.pxSize, bufferCanvas.height * flame.pxSize)
 
 		return lastTime
 	}
