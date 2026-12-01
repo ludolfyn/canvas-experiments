@@ -12,9 +12,7 @@ function getUint32Color(hex, colorCache) {
 	return val >>> 0
 }
 
-function createBufferCanvasWidthUpdatedImg(FlameSystem) {
-	const { matrix, bufferCanvas } = FlameSystem
-
+function updatePixelsAndDrawOnBufferCanvas(matrix, bufferCanvas) {
 	// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
 	const rows = matrix.length
 	const cols = matrix[0].length
@@ -52,4 +50,4 @@ function createBufferCanvasWidthUpdatedImg(FlameSystem) {
 	return bufferCanvas
 }
 
-export { getUint32Color, createBufferCanvasWidthUpdatedImg }
+export { getUint32Color, updatePixelsAndDrawOnBufferCanvas }

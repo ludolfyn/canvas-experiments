@@ -1,13 +1,13 @@
-const GEOMETRY_KEYS = ['flameWidth', 'flameHeight', 'flamePosX', 'flamePosY']
+const GEOMETRY_KEYS = ['flameWidth', 'flameHeight', 'posX', 'posY']
 
 class FlameOptions {
 	// Basic
 	fps = 0
 	pxSize = 4
-	flamePosX = 50
-	flamePosY = 0
-	flameHeight = 100
-	flameWidth = 150
+	posX = 50
+	posY = 0
+	height = 100
+	width = 150
 	decayRate = 2.15
 	color = '#ffa500'
 
@@ -146,10 +146,16 @@ class FlameSystem {
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
-		this.bufferCanvas = document.createElement('canvas')
+		this.flameBufferCanvas = document.createElement('canvas')
+		this.sparksCollectorBufferCanvas = document.createElement('canvas')
 
 		this.flame = new FlameOptions(options)
 		this.matrix = genMatrix(this.flame)
+		this.sparksCollectorMatrix = new FlameOptions({
+			...options,
+			width: this.canvas.width,
+			height: this.canvas.height
+		})
 		this.loopId = null
 	}
 
@@ -187,7 +193,7 @@ class FlameSystem {
 		lastTime = interval ? timestamp - (delta % interval) : timestamp
 
 		// Scale it onto the main canvas on the GPU in one single draw call
-		const bufferCanvas = createBufferCanvasWidthUpdatedImg(this)
+		const bufferCanvas = updatePixelsAndDrawOnBufferCanvas(this.matrix, this.bufferCanvas)
 		ctx.clearRect(0, 0, canvas.width, canvas.height)
 		ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 

@@ -7,7 +7,7 @@ class Flame {
 	fps = 0
 	windSpeed = 1
 	color = '#ffa500'
-	decayRate = 1.55
+	decayRate = 2.15
 	showMatrix = false
 	flickeringFlame = false
 	flameEdgeLeft = this.flamePosX
