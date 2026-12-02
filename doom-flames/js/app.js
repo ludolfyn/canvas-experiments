@@ -11,7 +11,7 @@ const controls = setControls(flameSystem)
 initModalDrag(controls)
 initFlameDrag(flameSystem)
 
-// Rest flame settings
+// Reset flame settings
 const resetBtn = controls.querySelector('#reset-controls')
 resetBtn.addEventListener('click', (event) => {
 	resetControls()
@@ -36,4 +36,3 @@ controlsInputs.forEach((input) => {
 		setControls(flameSystem)
 	})
 })
-// input.addEventListener('input', (e) => system.set(key, Number(e.target.value)))

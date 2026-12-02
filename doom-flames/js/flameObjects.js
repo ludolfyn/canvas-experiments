@@ -328,12 +328,8 @@ class Pixel {
 	}
 
 	getPixelBelow(matrix) {
-		const lastIndex = this.colorGradient.length - 1
-		const oneInThreeChanceHit = this.helper('oneInNChance')(3)
-		// TODO: check the offset. I think it's only going one direction instead of either direction
-		const offsetRange = oneInThreeChanceHit ? 3 : Math.max(0, 3 - this.windSpeed) // Offset pixel directly below to one on either side (+ windspeed)
-
-		const offset = Math.floor(Math.random() * offsetRange) - 1
+		// Get pixel below, maybe one left or right from it
+		const offset = Math.floor(Math.random() * 3) - 1 // -1, 0, 1
 		const pixelBelow = matrix[this.currentRow - 2]?.[this.currentCol - 1 + offset]
 
 		return pixelBelow
