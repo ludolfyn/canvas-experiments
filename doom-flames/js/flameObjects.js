@@ -100,14 +100,14 @@ class FlameOptions {
 		options = options ?? {}
 		Object.assign(this, options)
 
-		// this.initNewGradient()
-		this.colorGradient = this.genGradient(this.color, 36)
+		this.initNewGradient()
+		// this.colorGradient = this.genGradient(this.color, 36)
 	}
 
 	set(key, val) {
 		this[key] = val
 
-		if (['flameHeight', 'color'].includes(key)) {
+		if (['height', 'color'].includes(key)) {
 			this.initNewGradient()
 		}
 	}
@@ -115,7 +115,7 @@ class FlameOptions {
 	initNewGradient() {
 		const gradientStepsAmount = Math.max(
 			3, // Minimum 3 steps
-			Math.floor(this.decayRate * (this.flameHeight / this.decayRate / this.decayRate)) // Little steps calculation
+			Math.floor(this.decayRate * (this.height / this.decayRate / this.decayRate)) // Little steps calculation
 		)
 		this.colorGradient = this.genGradient(this.color, gradientStepsAmount)
 	}
@@ -287,7 +287,7 @@ class Pixel {
 		// 	return
 		// }
 
-		const flameOffsetForWindOverReach = (this.flame.flameWidth / 4) * this.windSpeed
+		const flameOffsetForWindOverReach = (this.flame.width / 4) * this.windSpeed
 
 		// If in offset section of wind direction
 		if (this.currentCol > this.colsAmount - flameOffsetForWindOverReach) {
@@ -354,15 +354,15 @@ class Pixel {
 			randomness = i ? randomness / 2 : randomness
 
 			if (this.currentCol - 1 < width / flameEdge && Math.random() < 1 / randomness) {
-				colorIndex = Math.min(this.colorIndex + 1, lastIndex)
+				colorIndex = Math.min(colorIndex + 1, lastIndex)
 				if (this.currentRow === 1) {
-					this.colorIndex = Math.min(this.colorIndex + 9, lastIndex)
+					colorIndex = Math.min(colorIndex + 9, lastIndex)
 				}
 			}
 			if (this.currentCol - 1 > width - width / flameEdge && Math.random() < 1 / randomness) {
-				colorIndex = Math.min(this.colorIndex + 1, lastIndex)
+				colorIndex = Math.min(colorIndex + 1, lastIndex)
 				if (this.currentRow === 1) {
-					this.colorIndex = Math.min(this.colorIndex + 9, lastIndex)
+					colorIndex = Math.min(colorIndex + 9, lastIndex)
 				}
 			}
 		}
@@ -421,10 +421,16 @@ class FlameSystem {
 			// 	return
 			// }
 			this.loopId = requestAnimationFrame(frame)
-			// if (this.sparksCollectorIsActive) {
-			// 	// drawSparksCollector(lastTime)
-			// }
-			lastTime = this.#draw(timestamp, lastTime)
+
+			// Throttle frames
+			const fps = this.flame.fps || 0
+			const interval = fps ? 1000 / fps : 0
+			const delta = timestamp - lastTime
+			if (delta < interval) return
+			lastTime = interval ? timestamp - (delta % interval) : timestamp
+
+			this.#draw(timestamp)
+			// if (this.sparksCollectorIsActive) drawSparksCollector(lastTime)
 		}
 		this.loopId = requestAnimationFrame(frame)
 	}
@@ -434,16 +440,8 @@ class FlameSystem {
 		this.loopId = null
 	}
 
-	#draw(timestamp, lastTime) {
+	#draw(timestamp) {
 		const { ctx, canvas, matrix, flame } = this
-
-		const fps = flame.fps || 0
-		const interval = fps ? 1000 / fps : 0
-
-		// Throttle frames
-		const delta = timestamp - lastTime
-		if (delta < interval) return
-		lastTime = interval ? timestamp - (delta % interval) : timestamp
 
 		// Scale it onto the main canvas on the GPU in one single draw call
 		const bufferCanvas = this.utils.drawImgBufferOnCanvas(this.matrix, this.flameBufferCanvas)
@@ -462,8 +460,6 @@ class FlameSystem {
 				}
 			}
 		}
-
-		return lastTime
 	}
 
 	#drawSparksCollector(lastTime) {

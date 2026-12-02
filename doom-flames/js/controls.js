@@ -121,17 +121,17 @@ function setControls(flameSystem) {
 			input.value = flame[dataKey]
 		}
 
-		if (dataKey === 'flameWidth') {
-			input.setAttribute('max', (canvas.width - flame.flamePosX) / flame.pxSize)
+		if (dataKey === 'width') {
+			input.setAttribute('max', (canvas.width - flame.posX) / flame.pxSize)
 		}
-		if (dataKey === 'flameHeight') {
-			input.setAttribute('max', (canvas.height - flame.flamePosY) / flame.pxSize)
+		if (dataKey === 'height') {
+			input.setAttribute('max', (canvas.height - flame.posY) / flame.pxSize)
 		}
-		if (dataKey === 'flamePosX') {
-			input.setAttribute('max', canvas.width - flame.flameWidth * flame.pxSize)
+		if (dataKey === 'posX') {
+			input.setAttribute('max', canvas.width - flame.width * flame.pxSize)
 		}
-		if (dataKey === 'flamePosY') {
-			input.setAttribute('max', canvas.height - flame.flameHeight * flame.pxSize)
+		if (dataKey === 'posY') {
+			input.setAttribute('max', canvas.height - flame.height * flame.pxSize)
 		}
 		if (dataKey === 'taperSize') {
 			input.setAttribute('max', flame.taperSizeMax)
