@@ -1,7 +1,3 @@
-import { genMatrix } from './flames'
-
-const GEOMETRY_KEYS = ['flameWidth', 'flameHeight', 'posX', 'posY']
-
 class Utils {
 	constructor() {}
 
@@ -39,7 +35,7 @@ class Utils {
 				px.updateColor(matrix)
 
 				// Push px color to 32bit arr
-				const hexColor = px.currentColor
+				const hexColor = px.flame.colorGradient[px.colorIndex]
 				buf32[rowOffset + colIndex] = this.getUint32Color(hexColor, colorCache)
 			}
 		}
@@ -64,16 +60,26 @@ class Utils {
 
 		return bufferCanvas
 	}
+
+	helper(helperName) {
+		const helpers = {
+			oneInNChance(n = 3) {
+				return Math.random() < 1 / n
+			}
+		}
+
+		return helpers[helperName]
+	}
 }
 
 class FlameOptions {
 	// Basic
 	fps = 0
 	pxSize = 4
-	posX = 50
+	posX = 0
 	posY = 0
 	height = 100
-	width = 150
+	width = 100
 	decayRate = 2.15
 	color = '#ffa500'
 
@@ -83,7 +89,7 @@ class FlameOptions {
 	showMatrix = false
 
 	// Taper on sides
-	taperSides = true
+	// taperSides = true
 	taperSize = 22
 	taperSizeMax = 30
 
@@ -94,9 +100,8 @@ class FlameOptions {
 		options = options ?? {}
 		Object.assign(this, options)
 
-		this.initNewGradient()
-
-		console.log(this)
+		// this.initNewGradient()
+		this.colorGradient = this.genGradient(this.color, 36)
 	}
 
 	set(key, val) {
@@ -207,8 +212,178 @@ class FlameOptions {
 	}
 }
 
+class Pixel {
+	posX = 0
+	posY = 0
+	height = 4
+	width = 4
+	currentRow = 1
+	currentCol = 1
+	rowsAmount = 1
+	colsAmount = 1
+	isDying = false
+
+	constructor({ flame, pxSize, posX, posY, rowIndex, colIndex, rowsAmount, colsAmount }) {
+		// Live reference: settings are read from the flame on every update
+		this.flame = flame
+		this.posX = posX
+		this.posY = posY
+		this.width = pxSize
+		this.height = pxSize
+		this.rowsAmount = rowsAmount
+		this.colsAmount = colsAmount
+		this.currentRow = rowIndex + 1
+		this.currentCol = colIndex + 1
+
+		this.gradientLength = flame.colorGradient.length
+		// this.lastColorIndex = this.gradientLength - 1 // last color (black)
+		this.colorIndex = this.gradientLength - 1 // last color (black)
+
+		// Add a couple of helper funcs to handle with randomness
+	}
+
+	get colorGradient() {
+		return this.flame.colorGradient
+	}
+
+	get currentColor() {
+		return this.colorGradient[this.colorIndex]
+	}
+
+	get windSpeed() {
+		return this.flame.wind ? 1 : 0
+	}
+
+	syncGradient() {
+		// Keeps the relative temperature when the gradient length changes
+		const length = this.colorGradient.length
+		if (length === this.gradientLength) return
+
+		const oldLast = this.gradientLength - 1
+		const newLast = length - 1
+		this.colorIndex = oldLast > 0 ? Math.round((this.colorIndex * newLast) / oldLast) : newLast
+		this.colorIndex = Math.min(this.colorIndex, newLast)
+		this.gradientLength = length
+	}
+
+	updateColor(matrix) {
+		this.syncGradient()
+
+		// 1/3 chance
+		const shouldUpdate = this.helper('oneInNChance')(3)
+
+		// Flickering flame requires update every frame
+		// Regular flame has 1/[n] chance of updating,
+		// causing slower growth and lingering sparks
+		if (!shouldUpdate && !this.flame.flickeringFlame) {
+			return
+		}
+
+		const lastIndex = this.colorGradient.length - 1
+		let updatedIndex = this.colorIndex
+		// Dying matrix: no heat source, no tapering, only decay from below
+		// if (this.isDying) {
+		// 	this.colorIndex = this.execDOOMButDifferentAlgo(matrix)
+		// 	return
+		// }
+
+		const flameOffsetForWindOverReach = (this.flame.flameWidth / 4) * this.windSpeed
+
+		// If in offset section of wind direction
+		if (this.currentCol > this.colsAmount - flameOffsetForWindOverReach) {
+			// Offset on side of matrix: black if no wind, otherwise continuation of flame
+			updatedIndex = this.windSpeed ? this.execDOOMButDifferentAlgo(matrix) : lastIndex
+			this.colorIndex = this.taperFlameSides(updatedIndex)
+			return
+		}
+
+		// First row of matrix (flame source)
+		if (this.currentRow === 1) {
+			// Always one of the first 3 colors in the gradient
+			updatedIndex = Math.floor(Math.random() * 3)
+			this.colorIndex = this.taperFlameSides(updatedIndex)
+			return
+		}
+
+		// Update color with decayed pixel color from below
+		updatedIndex = this.execDOOMButDifferentAlgo(matrix)
+		this.colorIndex = this.taperFlameSides(updatedIndex)
+	}
+
+	decayPixel(pixel) {
+		const lastIndex = this.colorGradient.length - 1
+		const decay = Math.floor(Math.random() * this.flame.decayRate)
+		const decayedPixelIndex = (pixel?.colorIndex ?? lastIndex) + decay
+
+		return decayedPixelIndex
+	}
+
+	getPixelBelow(matrix) {
+		const lastIndex = this.colorGradient.length - 1
+		const oneInThreeChanceHit = this.helper('oneInNChance')(3)
+		// TODO: check the offset. I think it's only going one direction instead of either direction
+		const offsetRange = oneInThreeChanceHit ? 3 : Math.max(0, 3 - this.windSpeed) // Offset pixel directly below to one on either side (+ windspeed)
+
+		const offset = Math.floor(Math.random() * offsetRange) - 1
+		const pixelBelow = matrix[this.currentRow - 2]?.[this.currentCol - 1 + offset]
+
+		return pixelBelow
+	}
+
+	execDOOMButDifferentAlgo(matrix) {
+		const lastIndex = this.colorGradient.length - 1
+		const pixelBelow = this.getPixelBelow(matrix)
+		const decayedPixelIndex = this.decayPixel(pixelBelow)
+
+		// if the calculated index > colorGradient.length, then return last color (black)
+		return Math.min(decayedPixelIndex, lastIndex)
+	}
+
+	taperFlameSides(colorIndex) {
+		const { taperSize, taperSizeMax, width } = this.flame
+
+		if (taperSize <= 0) return colorIndex
+
+		const lastIndex = this.colorGradient.length - 1
+		const iterations = 4
+		let flameEdge = taperSizeMax - taperSize
+		let randomness = 3
+
+		for (let i = 0; i < iterations; i++) {
+			flameEdge = i ? flameEdge * 2 : flameEdge
+			randomness = i ? randomness / 2 : randomness
+
+			if (this.currentCol - 1 < width / flameEdge && Math.random() < 1 / randomness) {
+				colorIndex = Math.min(this.colorIndex + 1, lastIndex)
+				if (this.currentRow === 1) {
+					this.colorIndex = Math.min(this.colorIndex + 9, lastIndex)
+				}
+			}
+			if (this.currentCol - 1 > width - width / flameEdge && Math.random() < 1 / randomness) {
+				colorIndex = Math.min(this.colorIndex + 1, lastIndex)
+				if (this.currentRow === 1) {
+					this.colorIndex = Math.min(this.colorIndex + 9, lastIndex)
+				}
+			}
+		}
+
+		return colorIndex
+	}
+
+	helper(helperName) {
+		const helpers = {
+			oneInNChance(n = 3) {
+				return Math.random() < 1 / n
+			}
+		}
+
+		return helpers[helperName]
+	}
+}
+
 class FlameSystem {
 	constructor(canvas, options = {}) {
+		this.GEOMETRY_KEYS = ['width', 'height', 'posX', 'posY']
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
@@ -216,34 +391,40 @@ class FlameSystem {
 		this.sparksCollectorBufferCanvas = document.createElement('canvas')
 
 		this.flame = new FlameOptions(options)
-		this.matrix = genMatrix(this.flame)
+		this.matrix = this.#genMatrix(this.flame)
 		this.sparksCollector = new FlameOptions({
 			...options,
 			width: this.canvas.width,
 			height: this.canvas.height
 		})
-		this.sparksCollectorMatrix = genMatrix(this.sparksCollector)
+		this.sparksCollectorMatrix = this.#genMatrix(this.sparksCollector)
 		this.loopId = null
 
 		this.utils = new Utils()
+
+		console.log(this)
 	}
 
 	set(key, value) {
 		this.flame.set(key, value)
 
-		if (GEOMETRY_KEYS.includes(key)) {
-			this.matrix = genMatrix(this.flame)
+		if (this.GEOMETRY_KEYS.includes(key)) {
+			this.matrix = this.#genMatrix(this.flame)
 		}
 	}
 
 	start() {
 		let lastTime = 0
-		const frame = () => {
+		const frame = (timestamp) => {
+			if (timestamp >= 300) {
+				this.stop()
+				return
+			}
 			this.loopId = requestAnimationFrame(frame)
 			// if (this.sparksCollectorIsActive) {
 			// 	// drawSparksCollector(lastTime)
 			// }
-			lastTime = this.#draw(lastTime)
+			lastTime = this.#draw(timestamp, lastTime)
 		}
 		this.loopId = requestAnimationFrame(frame)
 	}
@@ -253,7 +434,7 @@ class FlameSystem {
 		this.loopId = null
 	}
 
-	#draw(lastTime) {
+	#draw(timestamp, lastTime) {
 		const { ctx, canvas, matrix, flame } = this
 
 		const fps = flame.fps || 0
@@ -306,4 +487,33 @@ class FlameSystem {
 
 		return lastTime
 	}
+
+	#genMatrix(flame) {
+		const matrix = []
+		const { pxSize, posX, posY, width, height } = flame
+		const colsAmount = Math.floor(width)
+		const rowsAmount = Math.floor(height)
+
+		for (let rowIndex = 0; rowIndex < rowsAmount; rowIndex++) {
+			const row = []
+			for (let colIndex = 0; colIndex < colsAmount; colIndex++) {
+				const pixel = new Pixel({
+					flame,
+					pxSize,
+					posX: pxSize * colIndex + posX,
+					posY: pxSize * rowIndex + posY,
+					rowIndex,
+					colIndex,
+					rowsAmount,
+					colsAmount
+				})
+
+				row.push(pixel)
+			}
+			matrix.push(row)
+		}
+		return matrix
+	}
 }
+
+export { Utils, FlameOptions, Pixel, FlameSystem }
