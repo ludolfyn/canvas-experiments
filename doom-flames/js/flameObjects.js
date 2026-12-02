@@ -416,10 +416,10 @@ class FlameSystem {
 	start() {
 		let lastTime = 0
 		const frame = (timestamp) => {
-			if (timestamp >= 300) {
-				this.stop()
-				return
-			}
+			// if (timestamp >= 300) {
+			// 	this.stop()
+			// 	return
+			// }
 			this.loopId = requestAnimationFrame(frame)
 			// if (this.sparksCollectorIsActive) {
 			// 	// drawSparksCollector(lastTime)
