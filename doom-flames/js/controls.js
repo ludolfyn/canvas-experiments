@@ -31,76 +31,72 @@ function initModalDrag(modal) {
 	})
 }
 
-// function initFlameDrag(canvas, genMatrix, initCanvas) {
-// 	const flame = window.flame
-// 	let dragging = false
-// 	let framePending = false
-// 	let pointer = { x: 0, y: 0 }
+function initFlameDrag(flameSystem) {
+	const flame = flameSystem.flame
+	const canvas = flameSystem.canvas
+	let dragging = false
+	let framePending = false
+	let pointer = { x: 0, y: 0 }
 
-// 	const viewportHeight = window.innerHeight
+	const viewportHeight = window.innerHeight
 
-// 	let rect = canvas.getBoundingClientRect()
-// 	let canvasPosX = rect.left
-// 	let canvasPosY = rect.top
-// 	let flameHalfX = (flame.flameWidth * flame.pxSize) / 2
+	let rect = canvas.getBoundingClientRect()
+	let canvasPosX = rect.left
+	let canvasPosY = rect.top
+	let flameHalfX = (flame.width * flame.pxSize) / 2
 
-// 	canvas.addEventListener('mousedown', (e) => {
-// 		const clickedOnFlameX =
-// 			e.clientX - canvasPosX >= flame.flamePosX &&
-// 			e.clientX - canvasPosX <= flame.flamePosX + flame.flameWidth * flame.pxSize
-// 		const mouseY = viewportHeight - e.clientY - canvasPosY
-// 		const clickedOnFlameY =
-// 			mouseY >= flame.flamePosY && mouseY <= flame.flamePosY + flame.flameHeight * flame.pxSize
+	canvas.addEventListener('mousedown', (e) => {
+		const clickedOnFlameX =
+			e.clientX - canvasPosX >= flame.posX && e.clientX - canvasPosX <= flame.posX + flame.width * flame.pxSize
+		const mouseY = viewportHeight - e.clientY - canvasPosY
+		const clickedOnFlameY = mouseY >= flame.posY && mouseY <= flame.posY + flame.height * flame.pxSize
 
-// 		if (!clickedOnFlameX || !clickedOnFlameY) return
+		if (!clickedOnFlameX || !clickedOnFlameY) return
 
-// 		rect = canvas.getBoundingClientRect()
-// 		canvasPosX = rect.left
-// 		canvasPosY = rect.top
-// 		flameHalfX = (flame.flameWidth * flame.pxSize) / 2
+		rect = canvas.getBoundingClientRect()
+		canvasPosX = rect.left
+		canvasPosY = rect.top
+		flameHalfX = (flame.width * flame.pxSize) / 2
 
-// 		dragging = true
-// 		canvas.classList.add('dragging')
-// 	})
+		dragging = true
+		canvas.classList.add('dragging')
+	})
 
-// 	function applyDrag() {
-// 		framePending = false
-// 		if (!dragging) return
+	function applyDrag() {
+		framePending = false
+		if (!dragging) return
 
-// 		const newPosX = Math.round(pointer.x - canvasPosX - flameHalfX)
-// 		const newPosY = Math.round(viewportHeight - pointer.y - canvasPosY - 20)
+		const newPosX = Math.round(pointer.x - canvasPosX - flameHalfX)
+		const newPosY = Math.round(viewportHeight - pointer.y - canvasPosY - 20)
 
-// 		// Nothing to do if the flame did not move
-// 		if (newPosX === flame.flamePosX && newPosY === flame.flamePosY) return
+		// Nothing to do if the flame did not move
+		if (newPosX === flame.posX && newPosY === flame.posY) return
 
-// 		// Old matrix becomes a dying matrix before it is replaced
-// 		initDyingSparks('flamePosX', window.matrix)
+		// Old matrix becomes a dying matrix before it is replaced
+		// initDyingSparks('posX', window.matrix)
 
-// 		flame.flamePosX = newPosX
-// 		flame.flamePosY = newPosY
-// 		flame.updateEdges()
+		flameSystem.set('posX', newPosX)
+		flameSystem.set('posY', newPosY)
 
-// 		window.matrix = genMatrix(flame)
-// 		initCanvas(window.matrix, flame)
-// 		setControls(flame)
-// 	}
+		setControls(flameSystem)
+	}
 
-// 	document.addEventListener('mousemove', (e) => {
-// 		if (!dragging) return
+	document.addEventListener('mousemove', (e) => {
+		if (!dragging) return
 
-// 		pointer = { x: e.clientX, y: e.clientY }
+		pointer = { x: e.clientX, y: e.clientY }
 
-// 		// At most one new matrix per animation frame
-// 		if (framePending) return
-// 		framePending = true
-// 		requestAnimationFrame(applyDrag)
-// 	})
+		// At most one new matrix per animation frame
+		if (framePending) return
+		framePending = true
+		requestAnimationFrame(applyDrag)
+	})
 
-// 	document.addEventListener('mouseup', () => {
-// 		dragging = false
-// 		canvas.classList.remove('dragging')
-// 	})
-// }
+	document.addEventListener('mouseup', () => {
+		dragging = false
+		canvas.classList.remove('dragging')
+	})
+}
 
 function setControls(flameSystem) {
 	const flame = flameSystem.flame
@@ -155,4 +151,4 @@ function resetControls() {
 	window.location.reload()
 }
 
-export { initModalDrag, setControls, resetControls }
+export { initModalDrag, setControls, resetControls, initFlameDrag }

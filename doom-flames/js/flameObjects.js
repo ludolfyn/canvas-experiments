@@ -310,6 +310,15 @@ class Pixel {
 		this.colorIndex = this.taperFlameSides(updatedIndex)
 	}
 
+	execDOOMButDifferentAlgo(matrix) {
+		const lastIndex = this.colorGradient.length - 1
+		const pixelBelow = this.getPixelBelow(matrix)
+		const decayedPixelIndex = this.decayPixel(pixelBelow)
+
+		// if the calculated index > colorGradient.length, then return last color (black)
+		return Math.min(decayedPixelIndex, lastIndex)
+	}
+
 	decayPixel(pixel) {
 		const lastIndex = this.colorGradient.length - 1
 		const decay = Math.floor(Math.random() * this.flame.decayRate)
@@ -328,15 +337,6 @@ class Pixel {
 		const pixelBelow = matrix[this.currentRow - 2]?.[this.currentCol - 1 + offset]
 
 		return pixelBelow
-	}
-
-	execDOOMButDifferentAlgo(matrix) {
-		const lastIndex = this.colorGradient.length - 1
-		const pixelBelow = this.getPixelBelow(matrix)
-		const decayedPixelIndex = this.decayPixel(pixelBelow)
-
-		// if the calculated index > colorGradient.length, then return last color (black)
-		return Math.min(decayedPixelIndex, lastIndex)
 	}
 
 	taperFlameSides(colorIndex) {
@@ -383,7 +383,7 @@ class Pixel {
 
 class FlameSystem {
 	constructor(canvas, options = {}) {
-		this.GEOMETRY_KEYS = ['width', 'height', 'posX', 'posY']
+		this.GEOMETRY_KEYS = ['width', 'height']
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
@@ -429,8 +429,8 @@ class FlameSystem {
 			if (delta < interval) return
 			lastTime = interval ? timestamp - (delta % interval) : timestamp
 
-			this.#draw(timestamp)
 			// if (this.sparksCollectorIsActive) drawSparksCollector(lastTime)
+			this.#draw(timestamp)
 		}
 		this.loopId = requestAnimationFrame(frame)
 	}

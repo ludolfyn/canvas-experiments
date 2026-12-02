@@ -1,5 +1,5 @@
 import { FlameSystem } from './flameObjects.js'
-import { initModalDrag, setControls, resetControls } from './controls.js'
+import { initModalDrag, setControls, resetControls, initFlameDrag } from './controls.js'
 
 // Flame
 const canvas = document.getElementById('c')
@@ -9,6 +9,7 @@ flameSystem.start()
 // UI
 const controls = setControls(flameSystem)
 initModalDrag(controls)
+initFlameDrag(flameSystem)
 
 // Rest flame settings
 const resetBtn = controls.querySelector('#reset-controls')
