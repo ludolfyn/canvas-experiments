@@ -514,12 +514,26 @@ class FlameSystem {
 		const { sparksCollector, sparksCollectorBufferCanvas, ctx } = this
 		const flames = sparksCollector.flames
 		const matrices = sparksCollector.matrices
+		const burntOut = {
+			flames: [],
+			matrices: []
+		}
 
-		matrices.forEach((matrix, i) => {
+		for (let i = 0; i < matrices.length; i++) {
 			const flame = flames[i]
+			const matrix = matrices[i]
 			const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
 			ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
-		})
+
+			if (this.#isBurntOut(matrix)) {
+				flames.splice(i, 1)
+				matrices.splice(i, 1)
+			}
+		}
+	}
+
+	#isBurntOut(matrix) {
+		return matrix.every((row) => row.every((px) => px.colorIndex >= px.colorGradient.length - 1))
 	}
 
 	#genMatrix(flame, customSize = null) {
