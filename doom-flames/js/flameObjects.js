@@ -212,6 +212,39 @@ class FlameOptions {
 	}
 }
 
+class SparksCollector {
+	constructor() {
+		this.flames = []
+		this.matrices = [] // 1D arr (matrices get flattened on entry)
+		this.active = false
+	}
+
+	set(key, value) {
+		this[key] = value
+	}
+
+	addFlame(flame) {
+		this.flames.push(flame)
+		return this
+	}
+
+	addMatrix(matrix) {
+		this.matrices.push(matrix)
+		console.log(this)
+		return this
+	}
+
+	removeFlame(flame) {
+		this.flames.pop()
+		return this
+	}
+
+	removeMatrix(matrix) {
+		this.matrices.pop()
+		return this
+	}
+}
+
 class Pixel {
 	posX = 0
 	posY = 0
@@ -221,9 +254,9 @@ class Pixel {
 	currentCol = 1
 	rowsAmount = 1
 	colsAmount = 1
-	isDying = false
+	toBeCollected = false
 
-	constructor({ flame, pxSize, posX, posY, rowIndex, colIndex, rowsAmount, colsAmount }) {
+	constructor({ flame, pxSize, posX, posY, rowIndex, colIndex, rowsAmount, colsAmount, toBeCollected }) {
 		// Live reference: settings are read from the flame on every update
 		this.flame = flame
 		this.posX = posX
@@ -234,6 +267,7 @@ class Pixel {
 		this.colsAmount = colsAmount
 		this.currentRow = rowIndex + 1
 		this.currentCol = colIndex + 1
+		this.toBeCollected = toBeCollected ?? false
 
 		this.gradientLength = flame.colorGradient.length
 		// this.lastColorIndex = this.gradientLength - 1 // last color (black)
@@ -281,11 +315,12 @@ class Pixel {
 
 		const lastIndex = this.colorGradient.length - 1
 		let updatedIndex = this.colorIndex
-		// Dying matrix: no heat source, no tapering, only decay from below
-		// if (this.isDying) {
-		// 	this.colorIndex = this.execDOOMButDifferentAlgo(matrix)
-		// 	return
-		// }
+
+		// Sparks outside of the flame matrix need to be collected and animated
+		if (this.rogueSpark) {
+			this.colorIndex = this.execDOOMButDifferentAlgo(matrix)
+			return
+		}
 
 		const flameOffsetForWindOverReach = (this.flame.width / 4) * this.windSpeed
 
@@ -375,11 +410,16 @@ class Pixel {
 
 		return helpers[helperName]
 	}
+
+	static from(data) {
+		return new Pixel(data)
+	}
 }
 
 class FlameSystem {
 	constructor(canvas, options = {}) {
-		this.GEOMETRY_KEYS = ['width', 'height']
+		this.GEOMETRY_KEYS = ['width', 'height', 'pxSize']
+		this.MOVEMENT_KEYS = ['width', 'height', 'posX', 'posY']
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
@@ -388,12 +428,7 @@ class FlameSystem {
 
 		this.flame = new FlameOptions(options)
 		this.matrix = this.#genMatrix(this.flame)
-		this.sparksCollector = new FlameOptions({
-			...options,
-			width: this.canvas.width,
-			height: this.canvas.height
-		})
-		this.sparksCollectorMatrix = this.#genMatrix(this.sparksCollector)
+		this.sparksCollector = new SparksCollector()
 		this.loopId = null
 
 		this.utils = new Utils()
@@ -402,10 +437,29 @@ class FlameSystem {
 	}
 
 	set(key, value) {
+		// Check value to see if sparks will need to be collected after applied (before regening any matrices)
+		const flameCache = structuredClone(this.flame)
+		const matrixCache = structuredClone(this.matrix).map((row) => row.map(Pixel.from))
+
+		// Update flame options (after checking values for collection)
 		this.flame.set(key, value)
 
+		// If flame geometry changes -> regen flame matrix
 		if (this.GEOMETRY_KEYS.includes(key)) {
+			// Regen flame matrix
 			this.matrix = this.#genMatrix(this.flame)
+		}
+
+		if (this.MOVEMENT_KEYS.includes(key)) {
+			this.#initSparksCollection(flameCache, matrixCache)
+		}
+
+		// Only if pixel size (included in GEOMETRY_KEYS) changes would the sparksCollector matrix change
+		if (['pxSize'].includes(key)) {
+			this.sparksCollectorMatrix = this.sparksCollectorMatrix = this.#genMatrix(this.sparksCollector.flame, {
+				width: this.canvas.width / this.flame.pxSize,
+				height: this.canvas.height / this.flame.pxSize
+			})
 		}
 	}
 
@@ -425,8 +479,10 @@ class FlameSystem {
 			if (delta < interval) return
 			lastTime = interval ? timestamp - (delta % interval) : timestamp
 
-			// if (this.sparksCollectorIsActive) drawSparksCollector(lastTime)
-			this.#draw(timestamp)
+			if (this.sparksCollector.active) {
+				this.#drawSparksCollector()
+			}
+			this.#draw()
 		}
 		this.loopId = requestAnimationFrame(frame)
 	}
@@ -436,12 +492,13 @@ class FlameSystem {
 		this.loopId = null
 	}
 
-	#draw(timestamp) {
-		const { ctx, canvas, matrix, flame } = this
+	#draw(timestamp = 0) {
+		const { ctx, flameBufferCanvas, matrix, flame } = this
 
-		// Scale it onto the main canvas on the GPU in one single draw call
-		const bufferCanvas = this.utils.drawImgBufferOnCanvas(this.matrix, this.flameBufferCanvas)
-		ctx.clearRect(0, 0, canvas.width, canvas.height)
+		const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, flameBufferCanvas)
+
+		// Scale it onto the main canvas on the GPU
+		// ctx.clearRect(0, 0, canvas.width, canvas.height)
 		ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 
 		// border (active matrix only)
@@ -458,33 +515,45 @@ class FlameSystem {
 		}
 	}
 
-	#drawSparksCollector(lastTime) {
-		const { ctx, canvas, matrix, flame } = this
+	#drawSparksCollector(timestamp = 0) {
+		const { sparksCollector, sparksCollectorBufferCanvas, ctx } = this
+		const flames = sparksCollector.flames
+		const matrices = sparksCollector.matrices
+		// const bounds = {
+		// 	imgX: [],
+		// 	imgY: [],
+		// 	imgW: [],
+		// 	imgH: []
+		// }
+		// flames.forEach((flame) => {
+		// 	const { posX, posY, width, height, pxSize } = flame
+		// 	bounds.imgX.push(posX)
+		// 	bounds.imgY.push(posY)
+		// 	bounds.imgW.push(posX + width * pxSize)
+		// 	bounds.imgH.push(posY + height * pxSize)
+		// })
+		// const imgX = Math.min(...bounds.imgX)
+		// const imgY = Math.min(...bounds.imgY)
+		// const imgW = Math.max(...bounds.imgW)
+		// const imgH = Math.max(...bounds.imgH)
 
-		const fps = flame.fps || 0
-		const interval = fps ? 1000 / fps : 0
-
-		// Throttle frames
-		const delta = timestamp - lastTime
-		if (delta < interval) return
-		lastTime = interval ? timestamp - (delta % interval) : timestamp
+		matrices.forEach((matrix, i) => {
+			const flame = flames[i]
+			const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
+			ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
+		})
 
 		// Scale it onto the main canvas on the GPU in one single draw call
-		const bufferCanvas = this.utils.drawImgBufferOnCanvas(
-			this.sparksCollectorMatrix,
-			this.sparksCollectorBufferCanvas
-		)
-		ctx.clearRect(0, 0, canvas.width, canvas.height)
-		ctx.drawImage(bufferCanvas, 0, 0, bufferCanvas.width * flame.pxSize, bufferCanvas.height * flame.pxSize)
-
-		return lastTime
+		// ctx.clearRect(0, 0, canvas.width, canvas.height)
+		// ctx.drawImage(bufferCanvas, imgX, imgY, imgW, imgH)
 	}
 
-	#genMatrix(flame) {
+	#genMatrix(flame, customSize = null) {
 		const matrix = []
 		const { pxSize, posX, posY, width, height } = flame
-		const colsAmount = Math.floor(width)
-		const rowsAmount = Math.floor(height)
+		const colsAmount = customSize ? Math.floor(customSize.width) : Math.floor(width)
+		const rowsAmount = customSize ? Math.floor(customSize.height) : Math.floor(height)
+		const rogueSpark = false
 
 		for (let rowIndex = 0; rowIndex < rowsAmount; rowIndex++) {
 			const row = []
@@ -497,7 +566,8 @@ class FlameSystem {
 					rowIndex,
 					colIndex,
 					rowsAmount,
-					colsAmount
+					colsAmount,
+					rogueSpark
 				})
 
 				row.push(pixel)
@@ -505,6 +575,10 @@ class FlameSystem {
 			matrix.push(row)
 		}
 		return matrix
+	}
+
+	#initSparksCollection(prevFlame, prevMatrix) {
+		this.sparksCollector.addFlame(prevFlame).addMatrix(prevMatrix).set('active', true)
 	}
 }
 
