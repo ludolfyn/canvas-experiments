@@ -22,7 +22,7 @@ const controlsInputs = controls.querySelectorAll('input')
 controlsInputs.forEach((input) => {
 	const key = input.dataset.key
 
-	input.addEventListener('input', (event) => {
+	input.addEventListener('change', (event) => {
 		const inputElem = event.currentTarget
 		const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
 		const computedValue = isNaN(value) ? value : Number(value)

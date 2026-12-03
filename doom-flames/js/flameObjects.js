@@ -316,12 +316,6 @@ class Pixel {
 		const lastIndex = this.colorGradient.length - 1
 		let updatedIndex = this.colorIndex
 
-		// Sparks outside of the flame matrix need to be collected and animated
-		if (this.rogueSpark) {
-			this.colorIndex = this.execDOOMButDifferentAlgo(matrix)
-			return
-		}
-
 		const flameOffsetForWindOverReach = (this.flame.width / 4) * this.windSpeed
 
 		// If in offset section of wind direction
@@ -333,7 +327,7 @@ class Pixel {
 		}
 
 		// First row of matrix (flame source)
-		if (this.currentRow === 1) {
+		if (this.currentRow === 1 && !this.toBeCollected) {
 			// Always one of the first 3 colors in the gradient
 			updatedIndex = Math.floor(Math.random() * 3)
 			this.colorIndex = this.taperFlameSides(updatedIndex)
@@ -412,7 +406,8 @@ class Pixel {
 	}
 
 	static from(data) {
-		return new Pixel(data)
+		data.toBeCollected = true
+		return Object.assign(new Pixel(data), data)
 	}
 }
 
@@ -493,7 +488,7 @@ class FlameSystem {
 	}
 
 	#draw(timestamp = 0) {
-		const { ctx, flameBufferCanvas, matrix, flame } = this
+		const { canvas, ctx, flameBufferCanvas, matrix, flame } = this
 
 		const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, flameBufferCanvas)
 
@@ -519,33 +514,12 @@ class FlameSystem {
 		const { sparksCollector, sparksCollectorBufferCanvas, ctx } = this
 		const flames = sparksCollector.flames
 		const matrices = sparksCollector.matrices
-		// const bounds = {
-		// 	imgX: [],
-		// 	imgY: [],
-		// 	imgW: [],
-		// 	imgH: []
-		// }
-		// flames.forEach((flame) => {
-		// 	const { posX, posY, width, height, pxSize } = flame
-		// 	bounds.imgX.push(posX)
-		// 	bounds.imgY.push(posY)
-		// 	bounds.imgW.push(posX + width * pxSize)
-		// 	bounds.imgH.push(posY + height * pxSize)
-		// })
-		// const imgX = Math.min(...bounds.imgX)
-		// const imgY = Math.min(...bounds.imgY)
-		// const imgW = Math.max(...bounds.imgW)
-		// const imgH = Math.max(...bounds.imgH)
 
 		matrices.forEach((matrix, i) => {
 			const flame = flames[i]
 			const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
 			ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 		})
-
-		// Scale it onto the main canvas on the GPU in one single draw call
-		// ctx.clearRect(0, 0, canvas.width, canvas.height)
-		// ctx.drawImage(bufferCanvas, imgX, imgY, imgW, imgH)
 	}
 
 	#genMatrix(flame, customSize = null) {
