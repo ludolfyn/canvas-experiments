@@ -476,6 +476,7 @@ class FlameSystem {
 
 			if (this.sparksCollector.active) {
 				this.#drawSparksCollector()
+				this.#refreshSparksCollector()
 			}
 			this.#draw()
 		}
@@ -524,8 +525,14 @@ class FlameSystem {
 			const matrix = matrices[i]
 			const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
 			ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
+		}
+	}
 
-			if (this.#isBurntOut(matrix)) {
+	#refreshSparksCollector() {
+		const matrices = this.sparksCollector.matrices
+		const flames = this.sparksCollector.flames
+		for (let i = 0; i < matrices.length; i++) {
+			if (this.#isBurntOut(matrices[i])) {
 				flames.splice(i, 1)
 				matrices.splice(i, 1)
 			}
