@@ -1,5 +1,8 @@
 class Utils {
-	constructor() {}
+	constructor() {
+		this.colorCache = new Map()
+		this.gradientCache = new WeakMap()
+	}
 
 	getUint32Color(hex, colorCache) {
 		let val = colorCache.get(hex)
@@ -13,6 +16,24 @@ class Utils {
 		val = (255 << 24) | (b << 16) | (g << 8) | r
 		colorCache.set(hex, val >>> 0)
 		return val >>> 0
+	}
+
+	getGradientUint32(gradient) {
+		let converted = this.gradientCache.get(gradient)
+		if (!converted) {
+			const last = gradient.length - 1
+			const fadeStart = 0.5 // temperature at which the fade-out begins
+
+			converted = Uint32Array.from(gradient, (hex, index) => {
+				const t = index / last
+				const alpha = t <= fadeStart ? 255 : Math.round(255 * (1 - (t - fadeStart) / (1 - fadeStart)))
+
+				const opaque = this.getUint32Color(hex, this.colorCache)
+				return ((alpha << 24) | (opaque & 0x00ffffff)) >>> 0
+			})
+			this.gradientCache.set(gradient, converted)
+		}
+		return converted
 	}
 
 	updateMatrixPixelsAndCreateImgBuffer(matrix, imgData) {
@@ -61,6 +82,79 @@ class Utils {
 		return bufferCanvas
 	}
 
+	drawMultipleImgesBufferOnCanvas(matrices, canvas, ctx, pxSize) {
+		const cols = Math.ceil(canvas.width / pxSize)
+		const rows = Math.ceil(canvas.height / pxSize)
+
+		// (Re)create the shared buffer only when the canvas size changes
+		if (!this.bufferCanvas || this.bufferCanvas.width !== cols || this.bufferCanvas.height !== rows) {
+			this.bufferCanvas = document.createElement('canvas')
+			this.bufferCanvas.width = cols
+			this.bufferCanvas.height = rows
+			this.bufferCtx = this.bufferCanvas.getContext('2d')
+			this.imgData = this.bufferCtx.createImageData(cols, rows)
+			this.buff32 = new Uint32Array(this.imgData.data.buffer)
+			this.heat = new Float32Array(cols * rows)
+		}
+
+		const { bufferCtx, imgData, buff32, heat } = this
+
+		buff32.fill(0) // transparent
+		heat.fill(1) // 1 = coldest
+
+		for (const matrix of matrices) {
+			for (const row of matrix) {
+				for (const px of row) {
+					// Every pixel must update, including cold ones, so heat can still reach them
+					px.updateColor(matrix)
+
+					const gradient = px.colorGradient
+					const last = gradient.length - 1
+					const temperature = px.colorIndex / last
+					if (temperature >= 1) continue // cold: leave whatever is already there
+
+					const x = Math.round(px.posX / pxSize)
+					const y = Math.round(px.posY / pxSize)
+					if (x < 0 || y < 0 || x >= cols || y >= rows) continue
+
+					const i = y * cols + x
+					if (temperature < heat[i]) {
+						heat[i] = temperature
+						buff32[i] = this.getGradientUint32(gradient)[px.colorIndex]
+					}
+				}
+			}
+		}
+
+		bufferCtx.putImageData(imgData, 0, 0)
+
+		// ctx.clearRect(0, 0, cols * pxSize, rows * pxSize)
+		ctx.imageSmoothingEnabled = false
+		ctx.drawImage(this.bufferCanvas, 0, 0, cols * pxSize, rows * pxSize)
+	}
+	// drawMultipleImgesBufferOnCanvas(matrices, bufferCanvas) {
+	// 	// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
+	// 	const rows = matrix.length
+	// 	const cols = matrix[0].length
+
+	// 	bufferCanvas.width = cols
+	// 	bufferCanvas.height = rows
+
+	// 	const bufferCtx = bufferCanvas.getContext('2d')
+	// 	const imgData = bufferCtx.createImageData(cols, rows)
+
+	// 	for (let matrix of matrices) {
+	// 		const buff32 = this.updateMatrixPixelsAndCreateImgBuffer(matrix, imgData)
+
+	// 	}
+
+	// 	//Upload the 1x buffer to the small offscreen canvas
+	// 	// bufferCtx.putImageData(buff32, 0, 0)
+	// 	bufferCtx.putImageData(imgData, 0, 0)
+
+	// 	return bufferCanvas
+	// }
+
 	helper(helperName) {
 		const helpers = {
 			oneInNChance(n = 3) {
@@ -74,14 +168,14 @@ class Utils {
 
 class FlameOptions {
 	// Basic
-	fps = 0
-	pxSize = 4
-	posX = 0
+	pxSize = 3
+	posX = 224
 	posY = 0
-	height = 100
-	width = 100
+	height = 180
+	width = 192
 	decayRate = 2.15
 	color = '#ffa500'
+	fps = 0
 
 	// Wind
 	windSpeed = 0
@@ -90,7 +184,7 @@ class FlameOptions {
 
 	// Taper on sides
 	// taperSides = true
-	taperSize = 22
+	taperSize = 23
 	taperSizeMax = 30
 
 	// Flicker
@@ -115,9 +209,10 @@ class FlameOptions {
 	initNewGradient() {
 		const gradientStepsAmount = Math.max(
 			3, // Minimum 3 steps
-			Math.floor(this.decayRate * (this.height / this.decayRate / this.decayRate)) // Little steps calculation
+			Math.floor(this.height / this.decayRate)
 		)
 		this.colorGradient = this.genGradient(this.color, gradientStepsAmount)
+		// this.colorGradient.splice(0, 10)
 	}
 
 	// genGradient(colorHex, stepsAmount) {
@@ -216,6 +311,7 @@ class SparksCollector {
 	constructor() {
 		this.flames = []
 		this.matrices = [] // 1D arr (matrices get flattened on entry)
+		this.maxOperations = 5
 		this.active = false
 	}
 
@@ -230,17 +326,27 @@ class SparksCollector {
 
 	addMatrix(matrix) {
 		this.matrices.push(matrix)
-		console.log(this)
+		// console.log(this)
 		return this
 	}
 
-	removeFlame(flame) {
-		this.flames.pop()
+	removeFlame(i = null) {
+		if (i != null) {
+			this.flames.splice(i, 1)
+			return this
+		}
+
+		this.flames.shift()
 		return this
 	}
 
-	removeMatrix(matrix) {
-		this.matrices.pop()
+	removeMatrix(i = null) {
+		if (i != null) {
+			this.matrices.splice(i, 1)
+			return this
+		}
+
+		this.matrices.shift()
 		return this
 	}
 }
@@ -304,7 +410,7 @@ class Pixel {
 		this.syncGradient()
 
 		// 1/3 chance
-		const shouldUpdate = this.helper('oneInNChance')(3)
+		const shouldUpdate = this.helper('oneInNChance')(2)
 
 		// Flickering flame requires update every frame
 		// Regular flame has 1/[n] chance of updating,
@@ -358,7 +464,8 @@ class Pixel {
 
 	getPixelBelow(matrix) {
 		// Get pixel below, maybe one left or right from it
-		const offset = Math.floor(Math.random() * 3) - 1 // -1, 0, 1
+		const wind = this.windSpeed / 2
+		const offset = Math.floor(Math.random() * 3 - wind) - 1 // -1, 0, 1
 		const pixelBelow = matrix[this.currentRow - 2]?.[this.currentCol - 1 + offset]
 
 		return pixelBelow
@@ -413,7 +520,7 @@ class Pixel {
 
 class FlameSystem {
 	constructor(canvas, options = {}) {
-		this.GEOMETRY_KEYS = ['width', 'height', 'pxSize']
+		this.GEOMETRY_KEYS = ['width', 'height', 'pxSize', 'posX', 'posY']
 		this.MOVEMENT_KEYS = ['width', 'height', 'posX', 'posY']
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
@@ -448,14 +555,6 @@ class FlameSystem {
 		if (this.MOVEMENT_KEYS.includes(key)) {
 			this.#initSparksCollection(flameCache, matrixCache)
 		}
-
-		// Only if pixel size (included in GEOMETRY_KEYS) changes would the sparksCollector matrix change
-		if (['pxSize'].includes(key)) {
-			this.sparksCollectorMatrix = this.sparksCollectorMatrix = this.#genMatrix(this.sparksCollector.flame, {
-				width: this.canvas.width / this.flame.pxSize,
-				height: this.canvas.height / this.flame.pxSize
-			})
-		}
 	}
 
 	start() {
@@ -474,10 +573,6 @@ class FlameSystem {
 			if (delta < interval) return
 			lastTime = interval ? timestamp - (delta % interval) : timestamp
 
-			if (this.sparksCollector.active) {
-				this.#drawSparksCollector()
-				this.#refreshSparksCollector()
-			}
 			this.#draw()
 		}
 		this.loopId = requestAnimationFrame(frame)
@@ -494,8 +589,13 @@ class FlameSystem {
 		const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, flameBufferCanvas)
 
 		// Scale it onto the main canvas on the GPU
-		// ctx.clearRect(0, 0, canvas.width, canvas.height)
+		ctx.clearRect(0, 0, canvas.width, canvas.height)
 		ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
+
+		if (this.sparksCollector.active) {
+			this.#drawSparksCollector()
+			this.#refreshSparksCollector()
+		}
 
 		// border (active matrix only)
 		if (flame.showMatrix) {
@@ -512,30 +612,34 @@ class FlameSystem {
 	}
 
 	#drawSparksCollector(timestamp = 0) {
-		const { sparksCollector, sparksCollectorBufferCanvas, ctx } = this
+		const { sparksCollector, sparksCollectorBufferCanvas, canvas, ctx } = this
 		const flames = sparksCollector.flames
 		const matrices = sparksCollector.matrices
-		const burntOut = {
-			flames: [],
-			matrices: []
-		}
 
-		for (let i = 0; i < matrices.length; i++) {
-			const flame = flames[i]
-			const matrix = matrices[i]
-			const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
-			ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
-		}
+		// for (let i = 0; i < matrices.length; i++) {
+		// 	const flame = flames[i]
+		// 	const matrix = matrices[i]
+		// 	const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
+		// 	ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
+		// }
+		this.utils.drawMultipleImgesBufferOnCanvas(matrices, canvas, ctx, flames[0].pxSize)
 	}
 
 	#refreshSparksCollector() {
-		const matrices = this.sparksCollector.matrices
-		const flames = this.sparksCollector.flames
-		for (let i = 0; i < matrices.length; i++) {
-			if (this.#isBurntOut(matrices[i])) {
-				flames.splice(i, 1)
-				matrices.splice(i, 1)
-			}
+		const collector = this.sparksCollector
+		const { matrices, flames } = collector
+		// for (let i = 0; i < matrices.length; i++) {
+		// 	if (this.#isBurntOut(matrices[i])) {
+		// 		// collector.removeFlame(i).removeMatrix(i)
+		// 	}
+		// }
+
+		if (this.#isBurntOut(matrices[0])) {
+			collector.removeFlame().removeMatrix()
+		}
+
+		if (!matrices.length) {
+			collector.set('active', false)
 		}
 	}
 
@@ -573,7 +677,14 @@ class FlameSystem {
 	}
 
 	#initSparksCollection(prevFlame, prevMatrix) {
-		this.sparksCollector.addFlame(prevFlame).addMatrix(prevMatrix).set('active', true)
+		const collector = this.sparksCollector
+
+		if (collector.matrices.length >= collector.maxOperations) {
+			collector.removeFlame().removeMatrix()
+		}
+		collector.addFlame(prevFlame).addMatrix(prevMatrix)
+
+		collector.set('active', true)
 	}
 }
 

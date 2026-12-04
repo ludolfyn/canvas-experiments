@@ -35,4 +35,9 @@ controlsInputs.forEach((input) => {
 
 		setControls(flameSystem)
 	})
+
+	input.addEventListener('input', (event) => {
+		const labelAmount = input.closest('.input-wrap').querySelector('label span')
+		labelAmount.innerText = input.value
+	})
 })
