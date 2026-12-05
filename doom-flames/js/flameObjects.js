@@ -2,10 +2,11 @@ class Utils {
 	constructor() {
 		this.colorCache = new Map()
 		this.gradientCache = new WeakMap()
+		this.buffers = new WeakMap() // one buffer per matrix
 	}
 
-	getUint32Color(hex, colorCache) {
-		let val = colorCache.get(hex)
+	getUint32Color(hex) {
+		let val = this.colorCache.get(hex)
 		if (val !== undefined) return val
 
 		const clean = hex.replace('#', '')
@@ -13,38 +14,25 @@ class Utils {
 		const g = parseInt(clean.substring(2, 4), 16)
 		const b = parseInt(clean.substring(4, 6), 16)
 		// Little-endian ABGR format with full alpha (0xFF)
-		val = (255 << 24) | (b << 16) | (g << 8) | r
-		colorCache.set(hex, val >>> 0)
-		return val >>> 0
+		val = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0
+		this.colorCache.set(hex, val)
+		return val
 	}
 
-	getGradientUint32(gradient) {
-		let converted = this.gradientCache.get(gradient)
-		if (!converted) {
-			const last = gradient.length - 1
-			const fadeStart = 0.5 // temperature at which the fade-out begins
-
-			converted = Uint32Array.from(gradient, (hex, index) => {
-				const t = index / last
-				const alpha = t <= fadeStart ? 255 : Math.round(255 * (1 - (t - fadeStart) / (1 - fadeStart)))
-
-				const opaque = this.getUint32Color(hex, this.colorCache)
-				return ((alpha << 24) | (opaque & 0x00ffffff)) >>> 0
-			})
-			this.gradientCache.set(gradient, converted)
+	// Gradient converted once to Uint32 values, indexed by colorIndex
+	getGradientColors(gradient) {
+		let colors = this.gradientCache.get(gradient)
+		if (!colors) {
+			colors = Uint32Array.from(gradient, (hex) => this.getUint32Color(hex))
+			this.gradientCache.set(gradient, colors)
 		}
-		return converted
+		return colors
 	}
 
-	updateMatrixPixelsAndCreateImgBuffer(matrix, imgData) {
-		// TODO: this can be created and updated outside of the frame loop <---
-		const buf32 = new Uint32Array(imgData.data.buffer)
-		const colorCache = new Map()
+	updateMatrixPixelsAndCreateImgBuffer(matrix, buf32, transparentCold) {
+		const colors = this.getGradientColors(matrix[0][0].colorGradient)
+		const lastIndex = colors.length - 1
 
-		// Clear the entire buffer to transparent/black
-		buf32.fill(0)
-
-		// 4. Write 1 integer per cell instead of calling fillRect()
 		for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
 			const row = matrix[rowIndex]
 			const rowOffset = rowIndex * row.length
@@ -52,127 +40,48 @@ class Utils {
 			for (let colIndex = 0; colIndex < row.length; colIndex++) {
 				const px = row[colIndex]
 
-				// Update px color
 				px.updateColor(matrix)
 
-				// Push px color to 32bit arr
-				const hexColor = px.flame.colorGradient[px.colorIndex]
-				buf32[rowOffset + colIndex] = this.getUint32Color(hexColor, colorCache)
+				// Coldest cells are transparent so they do not cover other flames
+				const isCold = px.colorIndex >= lastIndex
+				buf32[rowOffset + colIndex] = transparentCold && isCold ? 0 : colors[px.colorIndex]
 			}
 		}
 	}
 
-	drawImgBufferOnCanvas(matrix, bufferCanvas) {
-		// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
+	drawImgBufferOnCanvas(matrix, transparentCold = false) {
 		const rows = matrix.length
 		const cols = matrix[0].length
 
-		bufferCanvas.width = cols
-		bufferCanvas.height = rows
-
-		const bufferCtx = bufferCanvas.getContext('2d')
-		const imgData = bufferCtx.createImageData(cols, rows)
-
-		const buff32 = this.updateMatrixPixelsAndCreateImgBuffer(matrix, imgData)
-
-		//Upload the 1x buffer to the small offscreen canvas
-		// bufferCtx.putImageData(buff32, 0, 0)
-		bufferCtx.putImageData(imgData, 0, 0)
-
-		return bufferCanvas
-	}
-
-	drawMultipleImgesBufferOnCanvas(matrices, canvas, ctx, pxSize) {
-		const cols = Math.ceil(canvas.width / pxSize)
-		const rows = Math.ceil(canvas.height / pxSize)
-
-		// (Re)create the shared buffer only when the canvas size changes
-		if (!this.bufferCanvas || this.bufferCanvas.width !== cols || this.bufferCanvas.height !== rows) {
-			this.bufferCanvas = document.createElement('canvas')
-			this.bufferCanvas.width = cols
-			this.bufferCanvas.height = rows
-			this.bufferCtx = this.bufferCanvas.getContext('2d')
-			this.imgData = this.bufferCtx.createImageData(cols, rows)
-			this.buff32 = new Uint32Array(this.imgData.data.buffer)
-			this.heat = new Float32Array(cols * rows)
+		let buffer = this.buffers.get(matrix)
+		if (!buffer) {
+			const canvas = document.createElement('canvas')
+			canvas.width = cols
+			canvas.height = rows
+			const ctx = canvas.getContext('2d')
+			const imgData = ctx.createImageData(cols, rows)
+			buffer = { canvas, ctx, imgData, buf32: new Uint32Array(imgData.data.buffer) }
+			this.buffers.set(matrix, buffer)
 		}
 
-		const { bufferCtx, imgData, buff32, heat } = this
+		this.updateMatrixPixelsAndCreateImgBuffer(matrix, buffer.buf32, transparentCold)
+		buffer.ctx.putImageData(buffer.imgData, 0, 0)
 
-		buff32.fill(0) // transparent
-		heat.fill(1) // 1 = coldest
-
-		for (const matrix of matrices) {
-			for (const row of matrix) {
-				for (const px of row) {
-					// Every pixel must update, including cold ones, so heat can still reach them
-					px.updateColor(matrix)
-
-					const gradient = px.colorGradient
-					const last = gradient.length - 1
-					const temperature = px.colorIndex / last
-					if (temperature >= 1) continue // cold: leave whatever is already there
-
-					const x = Math.round(px.posX / pxSize)
-					const y = Math.round(px.posY / pxSize)
-					if (x < 0 || y < 0 || x >= cols || y >= rows) continue
-
-					const i = y * cols + x
-					if (temperature < heat[i]) {
-						heat[i] = temperature
-						buff32[i] = this.getGradientUint32(gradient)[px.colorIndex]
-					}
-				}
-			}
-		}
-
-		bufferCtx.putImageData(imgData, 0, 0)
-
-		// ctx.clearRect(0, 0, cols * pxSize, rows * pxSize)
-		ctx.imageSmoothingEnabled = false
-		ctx.drawImage(this.bufferCanvas, 0, 0, cols * pxSize, rows * pxSize)
+		return buffer.canvas
 	}
-	// drawMultipleImgesBufferOnCanvas(matrices, bufferCanvas) {
-	// 	// 1. Create a small offscreen canvas at 1/4th resolution (1 cell = 1 pixel)
-	// 	const rows = matrix.length
-	// 	const cols = matrix[0].length
-
-	// 	bufferCanvas.width = cols
-	// 	bufferCanvas.height = rows
-
-	// 	const bufferCtx = bufferCanvas.getContext('2d')
-	// 	const imgData = bufferCtx.createImageData(cols, rows)
-
-	// 	for (let matrix of matrices) {
-	// 		const buff32 = this.updateMatrixPixelsAndCreateImgBuffer(matrix, imgData)
-
-	// 	}
-
-	// 	//Upload the 1x buffer to the small offscreen canvas
-	// 	// bufferCtx.putImageData(buff32, 0, 0)
-	// 	bufferCtx.putImageData(imgData, 0, 0)
-
-	// 	return bufferCanvas
-	// }
 
 	helper(helperName) {
-		const helpers = {
-			oneInNChance(n = 3) {
-				return Math.random() < 1 / n
-			}
-		}
-
-		return helpers[helperName]
+		/* unchanged */
 	}
 }
 
 class FlameOptions {
 	// Basic
 	pxSize = 3
-	posX = 224
+	posX = 365
 	posY = 0
-	height = 180
-	width = 192
+	height = 152
+	width = 98
 	decayRate = 2.15
 	color = '#ffa500'
 	fps = 0
@@ -184,7 +93,7 @@ class FlameOptions {
 
 	// Taper on sides
 	// taperSides = true
-	taperSize = 23
+	taperSize = 26.9
 	taperSizeMax = 30
 
 	// Flicker
@@ -525,8 +434,6 @@ class FlameSystem {
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
-		this.flameBufferCanvas = document.createElement('canvas')
-		this.sparksCollectorBufferCanvas = document.createElement('canvas')
 
 		this.flame = new FlameOptions(options)
 		this.matrix = this.#genMatrix(this.flame)
@@ -534,26 +441,23 @@ class FlameSystem {
 		this.loopId = null
 
 		this.utils = new Utils()
-
-		console.log(this)
 	}
 
 	set(key, value) {
-		// Check value to see if sparks will need to be collected after applied (before regening any matrices)
-		const flameCache = structuredClone(this.flame)
-		const matrixCache = structuredClone(this.matrix).map((row) => row.map(Pixel.from))
+		const collectsSparks = this.MOVEMENT_KEYS.includes(key)
 
-		// Update flame options (after checking values for collection)
+		// Snapshot the old flame before it changes. The old matrix is moved, not cloned.
+		const oldFlame = collectsSparks ? { ...this.flame } : null
+		const oldMatrix = collectsSparks ? this.matrix : null
+
 		this.flame.set(key, value)
 
-		// If flame geometry changes -> regen flame matrix
 		if (this.GEOMETRY_KEYS.includes(key)) {
-			// Regen flame matrix
 			this.matrix = this.#genMatrix(this.flame)
 		}
 
-		if (this.MOVEMENT_KEYS.includes(key)) {
-			this.#initSparksCollection(flameCache, matrixCache)
+		if (collectsSparks) {
+			this.#initSparksCollection(oldFlame, oldMatrix)
 		}
 	}
 
@@ -583,17 +487,24 @@ class FlameSystem {
 		this.loopId = null
 	}
 
-	#draw(timestamp = 0) {
-		const { canvas, ctx, flameBufferCanvas, matrix, flame } = this
+	#draw() {
+		const { canvas, ctx, matrix, flame, sparksCollector } = this
+		const hasSparks = sparksCollector.active
 
-		const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, flameBufferCanvas)
+		ctx.clearRect(0, 0, canvas.width, canvas.height) // once per frame
 
-		// Scale it onto the main canvas on the GPU
-		ctx.clearRect(0, 0, canvas.width, canvas.height)
-		ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
+		// Cached flames first, oldest to newest
+		if (hasSparks) {
+			const { flames, matrices } = sparksCollector
+			for (let i = 0; i < matrices.length; i++) {
+				this.#drawMatrix(matrices[i], flames[i], true)
+			}
+		}
 
-		if (this.sparksCollector.active) {
-			this.#drawSparksCollector()
+		// Active flame last
+		this.#drawMatrix(matrix, flame, hasSparks)
+
+		if (hasSparks) {
 			this.#refreshSparksCollector()
 		}
 
@@ -611,18 +522,9 @@ class FlameSystem {
 		}
 	}
 
-	#drawSparksCollector(timestamp = 0) {
-		const { sparksCollector, sparksCollectorBufferCanvas, canvas, ctx } = this
-		const flames = sparksCollector.flames
-		const matrices = sparksCollector.matrices
-
-		// for (let i = 0; i < matrices.length; i++) {
-		// 	const flame = flames[i]
-		// 	const matrix = matrices[i]
-		// 	const bufferCanvas = this.utils.drawImgBufferOnCanvas(matrix, sparksCollectorBufferCanvas)
-		// 	ctx.drawImage(bufferCanvas, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
-		// }
-		this.utils.drawMultipleImgesBufferOnCanvas(matrices, canvas, ctx, flames[0].pxSize)
+	#drawMatrix(matrix, flame, transparentCold) {
+		const buffer = this.utils.drawImgBufferOnCanvas(matrix, transparentCold)
+		this.ctx.drawImage(buffer, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 	}
 
 	#refreshSparksCollector() {
@@ -678,6 +580,14 @@ class FlameSystem {
 
 	#initSparksCollection(prevFlame, prevMatrix) {
 		const collector = this.sparksCollector
+
+		// The old pixels keep the settings they had and no longer act as a flame source
+		for (const row of prevMatrix) {
+			for (const px of row) {
+				px.flame = prevFlame
+				px.toBeCollected = true
+			}
+		}
 
 		if (collector.matrices.length >= collector.maxOperations) {
 			collector.removeFlame().removeMatrix()

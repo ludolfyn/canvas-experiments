@@ -22,7 +22,7 @@ const controlsInputs = controls.querySelectorAll('input')
 controlsInputs.forEach((input) => {
 	const key = input.dataset.key
 
-	input.addEventListener('change', (event) => {
+	input.addEventListener('input', (event) => {
 		const inputElem = event.currentTarget
 		const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
 		const computedValue = isNaN(value) ? value : Number(value)
@@ -36,8 +36,8 @@ controlsInputs.forEach((input) => {
 		setControls(flameSystem)
 	})
 
-	input.addEventListener('input', (event) => {
-		const labelAmount = input.closest('.input-wrap').querySelector('label span')
-		labelAmount.innerText = input.value
-	})
+	// input.addEventListener('input', (event) => {
+	// 	const labelAmount = input.closest('.input-wrap').querySelector('label span')
+	// 	labelAmount.innerText = input.value
+	// })
 })
