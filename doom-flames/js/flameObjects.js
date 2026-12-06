@@ -69,14 +69,10 @@ class Utils {
 
 		return buffer.canvas
 	}
-
-	helper(helperName) {
-		/* unchanged */
-	}
 }
 
 class FlameOptions {
-	// Basic
+	// General
 	pxSize = 3
 	posX = 365
 	posY = 0
@@ -92,7 +88,6 @@ class FlameOptions {
 	showMatrix = false
 
 	// Taper on sides
-	// taperSides = true
 	taperSize = 26.9
 	taperSizeMax = 30
 
@@ -104,7 +99,6 @@ class FlameOptions {
 		Object.assign(this, options)
 
 		this.initNewGradient()
-		// this.colorGradient = this.genGradient(this.color, 36)
 	}
 
 	set(key, val) {
@@ -124,44 +118,7 @@ class FlameOptions {
 		// this.colorGradient.splice(0, 10)
 	}
 
-	// genGradient(colorHex, stepsAmount) {
-	// 	const hex = colorHex.replace('#', '')
-	// 	const full =
-	// 		hex.length === 3
-	// 			? hex
-	// 					.split('')
-	// 					.map((c) => c + c)
-	// 					.join('')
-	// 			: hex
-
-	// 	const r = parseInt(full.slice(0, 2), 16)
-	// 	const g = parseInt(full.slice(2, 4), 16)
-	// 	const b = parseInt(full.slice(4, 6), 16)
-
-	// 	const toHex = (n) => Math.round(n).toString(16).padStart(2, '0')
-	// 	const rgbToHex = (r, g, b) => `#${toHex(r)}${toHex(g)}${toHex(b)}`
-	// 	const lerp = (from, to, t) => from + (to - from) * t
-
-	// 	const whiteSteps = Math.ceil(stepsAmount / 2)
-	// 	const blackSteps = stepsAmount - whiteSteps
-
-	// 	const gradient = []
-
-	// 	// White to full color (includes both endpoints)
-	// 	for (let i = 0; i < whiteSteps; i++) {
-	// 		const t = i / (whiteSteps - 1)
-	// 		gradient.push(rgbToHex(lerp(255, r, t), lerp(255, g, t), lerp(255, b, t)))
-	// 	}
-
-	// 	// Full color to black (excludes the full color, includes black)
-	// 	for (let i = 1; i <= blackSteps; i++) {
-	// 		const t = i / blackSteps
-	// 		gradient.push(rgbToHex(lerp(r, 0, t), lerp(g, 0, t), lerp(b, 0, t)))
-	// 	}
-
-	// 	return gradient
-	// }
-
+	// Gen gradient - white -> color -> black
 	genGradient(hex, steps) {
 		if (steps < 1) return []
 		if (steps === 1) return [hex]
@@ -213,50 +170,6 @@ class FlameOptions {
 		}
 
 		return scale
-	}
-}
-
-class SparksCollector {
-	constructor() {
-		this.flames = []
-		this.matrices = [] // 1D arr (matrices get flattened on entry)
-		this.maxOperations = 5
-		this.active = false
-	}
-
-	set(key, value) {
-		this[key] = value
-	}
-
-	addFlame(flame) {
-		this.flames.push(flame)
-		return this
-	}
-
-	addMatrix(matrix) {
-		this.matrices.push(matrix)
-		// console.log(this)
-		return this
-	}
-
-	removeFlame(i = null) {
-		if (i != null) {
-			this.flames.splice(i, 1)
-			return this
-		}
-
-		this.flames.shift()
-		return this
-	}
-
-	removeMatrix(i = null) {
-		if (i != null) {
-			this.matrices.splice(i, 1)
-			return this
-		}
-
-		this.matrices.shift()
-		return this
 	}
 }
 
@@ -427,6 +340,49 @@ class Pixel {
 	}
 }
 
+class SparksCollector {
+	constructor() {
+		this.flames = []
+		this.matrices = [] // 1D arr (matrices get flattened on entry)
+		this.maxOperations = 18
+		this.active = false
+	}
+
+	set(key, value) {
+		this[key] = value
+	}
+
+	addFlame(flame) {
+		this.flames.push(flame)
+		return this
+	}
+
+	addMatrix(matrix) {
+		this.matrices.push(matrix)
+		return this
+	}
+
+	removeFlame(i = null) {
+		if (i != null) {
+			this.flames.splice(i, 1)
+			return this
+		}
+
+		this.flames.shift()
+		return this
+	}
+
+	removeMatrix(i = null) {
+		if (i != null) {
+			this.matrices.splice(i, 1)
+			return this
+		}
+
+		this.matrices.shift()
+		return this
+	}
+}
+
 class FlameSystem {
 	constructor(canvas, options = {}) {
 		this.GEOMETRY_KEYS = ['width', 'height', 'pxSize', 'posX', 'posY']
@@ -441,6 +397,8 @@ class FlameSystem {
 		this.loopId = null
 
 		this.utils = new Utils()
+
+		console.log(this)
 	}
 
 	set(key, value) {
@@ -449,8 +407,9 @@ class FlameSystem {
 		// Snapshot the old flame before it changes. The old matrix is moved, not cloned.
 		const oldFlame = collectsSparks ? { ...this.flame } : null
 		const oldMatrix = collectsSparks ? this.matrix : null
+		let dataSource = key === 'maxOperations' ? 'sparksCollector' : 'flame'
 
-		this.flame.set(key, value)
+		this[dataSource].set(key, value)
 
 		if (this.GEOMETRY_KEYS.includes(key)) {
 			this.matrix = this.#genMatrix(this.flame)
@@ -598,4 +557,4 @@ class FlameSystem {
 	}
 }
 
-export { Utils, FlameOptions, Pixel, FlameSystem }
+export { FlameSystem }

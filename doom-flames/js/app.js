@@ -1,5 +1,5 @@
 import { FlameSystem } from './flameObjects.js'
-import { initModalDrag, setControls, resetControls, initFlameDrag } from './controls.js'
+import { initModalDrag, setControls, resetControls, initFlameDrag, updateFlameSystem } from './controls.js'
 
 // Flame
 const canvas = document.getElementById('c')
@@ -23,21 +23,7 @@ controlsInputs.forEach((input) => {
 	const key = input.dataset.key
 
 	input.addEventListener('input', (event) => {
-		const inputElem = event.currentTarget
-		const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
-		const computedValue = isNaN(value) ? value : Number(value)
-
-		flameSystem.set(key, computedValue)
-
-		if (key === 'flickeringFlame') {
-			flameSystem.set('fps', value ? 10 : 0)
-		}
-
+		updateFlameSystem(flameSystem, key, event)
 		setControls(flameSystem)
 	})
-
-	// input.addEventListener('input', (event) => {
-	// 	const labelAmount = input.closest('.input-wrap').querySelector('label span')
-	// 	labelAmount.innerText = input.value
-	// })
 })

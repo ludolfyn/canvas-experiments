@@ -99,8 +99,7 @@ function initFlameDrag(flameSystem) {
 }
 
 function setControls(flameSystem) {
-	const flame = flameSystem.flame
-	const canvas = flameSystem.canvas
+	const { canvas, flame, sparksCollector } = flameSystem
 	const controls = document.querySelector('.controls')
 	const inputBlocks = controls.querySelectorAll('.input-wrap')
 
@@ -108,13 +107,14 @@ function setControls(flameSystem) {
 		const labelAmount = block.querySelector('label span')
 		const input = block.querySelector('input')
 		const dataKey = input.dataset.key
+		let dataSource = dataKey === 'maxOperations' ? sparksCollector : flame
 
-		labelAmount.innerText = flame[dataKey]
+		labelAmount.innerText = dataSource[dataKey]
 
 		if (input.type === 'checkbox') {
-			input.checked = flame[dataKey]
+			input.checked = dataSource[dataKey]
 		} else {
-			input.value = flame[dataKey]
+			input.value = dataSource[dataKey]
 		}
 
 		if (dataKey === 'width') {
@@ -151,4 +151,16 @@ function resetControls() {
 	window.location.reload()
 }
 
-export { initModalDrag, setControls, resetControls, initFlameDrag }
+function updateFlameSystem(flameSystem, key, event) {
+	const inputElem = event.currentTarget
+	const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
+	const computedValue = isNaN(value) ? value : Number(value)
+
+	flameSystem.set(key, computedValue)
+
+	if (key === 'flickeringFlame') {
+		flameSystem.set('fps', value ? 10 : 0)
+	}
+}
+
+export { initModalDrag, setControls, resetControls, initFlameDrag, updateFlameSystem }
