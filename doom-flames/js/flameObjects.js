@@ -481,7 +481,7 @@ class FlameSystem {
 		ctx.clearRect(0, 0, canvas.width, canvas.height) // once per frame
 
 		// Set blend mode
-		ctx.globalCompositeOperation = flame.blendMode === 'additive' ? 'lighter' : 'source-over'
+		ctx.globalCompositeOperation = flame.blendMode === 'additive' ? 'lighten' : 'source-over'
 
 		// Cached flames first, oldest to newest
 		if (hasSparks) {
