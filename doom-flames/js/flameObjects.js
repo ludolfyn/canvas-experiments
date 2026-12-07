@@ -461,7 +461,8 @@ class FlameSystem {
 		}
 
 		// Active flame last
-		this.#drawMatrix(matrix, flame, hasSparks)
+		// this.#drawMatrix(matrix, flame, hasSparks)
+		this.#drawMatrix(matrix, flame, true)
 
 		if (hasSparks) {
 			this.#refreshSparksCollector()
