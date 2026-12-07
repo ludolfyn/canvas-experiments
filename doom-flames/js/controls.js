@@ -113,7 +113,7 @@ function setControls(flameSystem) {
 
 		if (input.type === 'checkbox') {
 			if (dataKey === 'blendMode') {
-				const val = dataSource[dataKey] === 'additive' ? true : false
+				const val = dataSource[dataKey] === 'screen' ? true : false
 				input.checked = val
 			} else {
 				input.checked = dataSource[dataKey]
@@ -167,7 +167,7 @@ function updateFlameSystem(flameSystem, key, event) {
 
 	if (key === 'blendMode') {
 		console.log(computedValue)
-		computedValue = computedValue ? 'additive' : 'opaque'
+		computedValue = computedValue ? 'screen' : 'opaque'
 	}
 
 	flameSystem.set(key, computedValue)

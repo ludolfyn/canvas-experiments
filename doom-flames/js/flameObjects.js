@@ -106,7 +106,7 @@ class FlameOptions {
 	flickeringFlame = false
 
 	// BlendMode
-	blendMode = 'additive' // 'opaque' | 'additive'
+	blendMode = 'screen' // 'opaque' | 'screen'
 
 	constructor(options) {
 		options = options ?? {}
@@ -412,7 +412,7 @@ class FlameSystem {
 		this.sparksCollector = new SparksCollector()
 		this.loopId = null
 
-		this.set('blendMode', 'additive')
+		this.set('blendMode', 'screen') // trigger blendMode change side effects (in set method)
 
 		console.log(this)
 	}
@@ -427,7 +427,7 @@ class FlameSystem {
 
 		this[dataSource].set(key, value)
 
-		if (key === 'blendMode' && value === 'additive') {
+		if (key === 'blendMode' && value === 'screen') {
 			// this.utils.set('fadeStart', 1)
 			this.canvas.style.setProperty('mix-blend-mode', 'screen')
 			// this.canvas.style.setProperty('mix-blend-mode', 'plus-lighter')
@@ -481,7 +481,7 @@ class FlameSystem {
 		ctx.clearRect(0, 0, canvas.width, canvas.height) // once per frame
 
 		// Set blend mode
-		ctx.globalCompositeOperation = flame.blendMode === 'additive' ? 'lighten' : 'source-over'
+		// ctx.globalCompositeOperation = flame.blendMode === 'screen' ? 'screen' : 'source-over'
 
 		// Cached flames first, oldest to newest
 		if (hasSparks) {
@@ -500,7 +500,7 @@ class FlameSystem {
 		}
 
 		// Set blend mode to normal so matrix borders renders normally
-		ctx.globalCompositeOperation = 'source-over'
+		// ctx.globalCompositeOperation = 'source-over'
 
 		// border (active matrix only)
 		if (flame.showMatrix) {
