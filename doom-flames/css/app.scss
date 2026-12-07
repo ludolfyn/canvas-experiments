@@ -1,7 +1,7 @@
 body {
 	height: 100vh;
 	margin: 0;
-	background-color: #000;
+	background-color: #ff0000; //#000;
 	font-family: Arial, Helvetica, sans-serif;
 }
 
@@ -110,12 +110,17 @@ body {
 		// height: calc(100vh - 4px);
 		display: block;
 		image-rendering: pixelated;
-		border: 2px solid rgb(83, 72, 72);
+		border: 1px solid rgba(255, 255, 255, 0.2);
 		transform: rotate(180deg) scaleX(-1);
 		cursor: grab;
 
 		&.dragging {
 			cursor: grabbing;
+		}
+
+		&.blend-mode-on {
+			mix-blend-mode: screen;
+			mix-blend-mode: plus-lighter;
 		}
 	}
 }

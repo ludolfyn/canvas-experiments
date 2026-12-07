@@ -1,7 +1,7 @@
 body {
   height: 100vh;
   margin: 0;
-  background-color: #000;
+  background-color: #ff0000;
   font-family: Arial, Helvetica, sans-serif;
 }
 
@@ -91,10 +91,14 @@ body {
 .canvas-wrap canvas#c {
   display: block;
   image-rendering: pixelated;
-  border: 2px solid rgb(83, 72, 72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   transform: rotate(180deg) scaleX(-1);
   cursor: grab;
 }
 .canvas-wrap canvas#c.dragging {
   cursor: grabbing;
+}
+.canvas-wrap canvas#c.blend-mode-on {
+  mix-blend-mode: screen;
+  mix-blend-mode: plus-lighter;
 }/*# sourceMappingURL=app.css.map */

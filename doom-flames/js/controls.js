@@ -112,7 +112,12 @@ function setControls(flameSystem) {
 		labelAmount.innerText = dataSource[dataKey]
 
 		if (input.type === 'checkbox') {
-			input.checked = dataSource[dataKey]
+			if (dataKey === 'blendMode') {
+				const val = dataSource[dataKey] === 'additive' ? true : false
+				input.checked = val
+			} else {
+				input.checked = dataSource[dataKey]
+			}
 		} else {
 			input.value = dataSource[dataKey]
 		}
@@ -154,13 +159,18 @@ function resetControls() {
 function updateFlameSystem(flameSystem, key, event) {
 	const inputElem = event.currentTarget
 	const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
-	const computedValue = isNaN(value) ? value : Number(value)
-
-	flameSystem.set(key, computedValue)
+	let computedValue = isNaN(value) ? value : Number(value)
 
 	if (key === 'flickeringFlame') {
 		flameSystem.set('fps', value ? 10 : 0)
 	}
+
+	if (key === 'blendMode') {
+		console.log(computedValue)
+		computedValue = computedValue ? 'additive' : 'opaque'
+	}
+
+	flameSystem.set(key, computedValue)
 }
 
 export { initModalDrag, setControls, resetControls, initFlameDrag, updateFlameSystem }

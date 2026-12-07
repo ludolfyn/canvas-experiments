@@ -3,6 +3,7 @@ class Utils {
 		this.colorCache = new Map()
 		this.gradientCache = new WeakMap()
 		this.buffers = new WeakMap() // one buffer per matrix
+		this.fadeStart = 0.7 // temperature (0 to 1) at which the fade to transparent begins
 	}
 
 	getUint32Color(hex) {
@@ -19,19 +20,27 @@ class Utils {
 		return val
 	}
 
-	// Gradient converted once to Uint32 values, indexed by colorIndex
+	// Gradient converted once to Uint32 values, indexed by colorIndex.
+	// Alpha is 255 up to fadeStart, then falls linearly to 0 at the coldest index.
 	getGradientColors(gradient) {
 		let colors = this.gradientCache.get(gradient)
 		if (!colors) {
-			colors = Uint32Array.from(gradient, (hex) => this.getUint32Color(hex))
+			const last = gradient.length - 1
+			const fadeStart = this.fadeStart
+
+			colors = Uint32Array.from(gradient, (hex, index) => {
+				const t = index / last
+				const alpha = t <= fadeStart ? 255 : Math.round(255 * (1 - (t - fadeStart) / (1 - fadeStart)))
+				const opaque = this.getUint32Color(hex)
+				return ((alpha << 24) | (opaque & 0x00ffffff)) >>> 0
+			})
 			this.gradientCache.set(gradient, colors)
 		}
 		return colors
 	}
 
-	updateMatrixPixelsAndCreateImgBuffer(matrix, buf32, transparentCold) {
+	updateMatrixPixelsAndCreateImgBuffer(matrix, buf32) {
 		const colors = this.getGradientColors(matrix[0][0].colorGradient)
-		const lastIndex = colors.length - 1
 
 		for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
 			const row = matrix[rowIndex]
@@ -42,14 +51,12 @@ class Utils {
 
 				px.updateColor(matrix)
 
-				// Coldest cells are transparent so they do not cover other flames
-				const isCold = px.colorIndex >= lastIndex
-				buf32[rowOffset + colIndex] = transparentCold && isCold ? 0 : colors[px.colorIndex]
+				buf32[rowOffset + colIndex] = colors[px.colorIndex]
 			}
 		}
 	}
 
-	drawImgBufferOnCanvas(matrix, transparentCold = false) {
+	drawImgBufferOnCanvas(matrix) {
 		const rows = matrix.length
 		const cols = matrix[0].length
 
@@ -64,10 +71,14 @@ class Utils {
 			this.buffers.set(matrix, buffer)
 		}
 
-		this.updateMatrixPixelsAndCreateImgBuffer(matrix, buffer.buf32, transparentCold)
+		this.updateMatrixPixelsAndCreateImgBuffer(matrix, buffer.buf32)
 		buffer.ctx.putImageData(buffer.imgData, 0, 0)
 
 		return buffer.canvas
+	}
+
+	set(key, val) {
+		this[key] = val
 	}
 }
 
@@ -93,6 +104,9 @@ class FlameOptions {
 
 	// Flicker
 	flickeringFlame = false
+
+	// BlendMode
+	blendMode = 'additive' // 'opaque' | 'additive'
 
 	constructor(options) {
 		options = options ?? {}
@@ -387,6 +401,8 @@ class FlameSystem {
 	constructor(canvas, options = {}) {
 		this.GEOMETRY_KEYS = ['width', 'height', 'pxSize', 'posX', 'posY']
 		this.MOVEMENT_KEYS = ['width', 'height', 'posX', 'posY']
+		this.utils = new Utils()
+
 		this.canvas = canvas
 		this.ctx = canvas.getContext('2d')
 		this.ctx.imageSmoothingEnabled = false
@@ -396,7 +412,7 @@ class FlameSystem {
 		this.sparksCollector = new SparksCollector()
 		this.loopId = null
 
-		this.utils = new Utils()
+		this.set('blendMode', 'additive')
 
 		console.log(this)
 	}
@@ -410,6 +426,17 @@ class FlameSystem {
 		let dataSource = key === 'maxOperations' ? 'sparksCollector' : 'flame'
 
 		this[dataSource].set(key, value)
+
+		if (key === 'blendMode' && value === 'additive') {
+			// this.utils.set('fadeStart', 1)
+			this.canvas.style.setProperty('mix-blend-mode', 'screen')
+			// this.canvas.style.setProperty('mix-blend-mode', 'plus-lighter')
+		}
+
+		if (key === 'blendMode' && value === 'opaque') {
+			// this.utils.set('fadeStart', 0.7)
+			this.canvas.style.setProperty('mix-blend-mode', 'unset')
+		}
 
 		if (this.GEOMETRY_KEYS.includes(key)) {
 			this.matrix = this.#genMatrix(this.flame)
@@ -450,23 +477,30 @@ class FlameSystem {
 		const { canvas, ctx, matrix, flame, sparksCollector } = this
 		const hasSparks = sparksCollector.active
 
+		// Clear canvas
 		ctx.clearRect(0, 0, canvas.width, canvas.height) // once per frame
+
+		// Set blend mode
+		ctx.globalCompositeOperation = flame.blendMode === 'additive' ? 'lighter' : 'source-over'
 
 		// Cached flames first, oldest to newest
 		if (hasSparks) {
 			const { flames, matrices } = sparksCollector
 			for (let i = 0; i < matrices.length; i++) {
-				this.#drawMatrix(matrices[i], flames[i], true)
+				this.#drawMatrix(matrices[i], flames[i])
 			}
 		}
 
 		// Active flame last
 		// this.#drawMatrix(matrix, flame, hasSparks)
-		this.#drawMatrix(matrix, flame, true)
+		this.#drawMatrix(matrix, flame)
 
 		if (hasSparks) {
 			this.#refreshSparksCollector()
 		}
+
+		// Set blend mode to normal so matrix borders renders normally
+		ctx.globalCompositeOperation = 'source-over'
 
 		// border (active matrix only)
 		if (flame.showMatrix) {
@@ -482,8 +516,8 @@ class FlameSystem {
 		}
 	}
 
-	#drawMatrix(matrix, flame, transparentCold) {
-		const buffer = this.utils.drawImgBufferOnCanvas(matrix, transparentCold)
+	#drawMatrix(matrix, flame) {
+		const buffer = this.utils.drawImgBufferOnCanvas(matrix)
 		this.ctx.drawImage(buffer, flame.posX, flame.posY, flame.width * flame.pxSize, flame.height * flame.pxSize)
 	}
 
