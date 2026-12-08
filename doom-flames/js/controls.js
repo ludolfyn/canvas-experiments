@@ -116,7 +116,7 @@ function setControls(flameSystem) {
 				const val = dataSource[dataKey] === 'screen' ? true : false
 				input.checked = val
 			} else {
-				input.checked = dataSource[dataKey]
+				input.checked = dataSource[dataKey] ? true : false
 			}
 		} else {
 			input.value = dataSource[dataKey]
@@ -159,14 +159,13 @@ function resetControls() {
 function updateFlameSystem(flameSystem, key, event) {
 	const inputElem = event.currentTarget
 	const value = inputElem.type === 'checkbox' ? inputElem.checked : inputElem.value
-	let computedValue = isNaN(value) ? value : Number(value)
+	let computedValue = typeof value === 'boolean' || isNaN(Number(value)) ? value : Number(value)
 
 	if (key === 'flickeringFlame') {
 		flameSystem.set('fps', value ? 10 : 0)
 	}
 
 	if (key === 'blendMode') {
-		console.log(computedValue)
 		computedValue = computedValue ? 'screen' : 'opaque'
 	}
 

@@ -91,7 +91,7 @@ class FlameOptions {
 	width = 98
 	decayRate = 2.15
 	color = '#ffa500'
-	fps = 0
+	fps = 60
 
 	// Wind
 	windSpeed = 0
@@ -417,28 +417,36 @@ class FlameSystem {
 		console.log(this)
 	}
 
-	set(key, value) {
-		const collectsSparks = this.MOVEMENT_KEYS.includes(key)
+	step() {}
 
-		// Snapshot the old flame before it changes. The old matrix is moved, not cloned.
+	get(key) {
+		return this[key]
+	}
+
+	set(keyOrChanges, value) {
+		const changes =
+			typeof keyOrChanges === 'object' && keyOrChanges !== null ? keyOrChanges : { [keyOrChanges]: value }
+
+		const keys = Object.keys(changes)
+		const collectsSparks = keys.some((key) => this.MOVEMENT_KEYS.includes(key))
+		const regenMatrix = keys.some((key) => this.GEOMETRY_KEYS.includes(key))
+
+		// Snapshot before anything changes
 		const oldFlame = collectsSparks ? { ...this.flame } : null
 		const oldMatrix = collectsSparks ? this.matrix : null
-		let dataSource = key === 'maxOperations' ? 'sparksCollector' : 'flame'
 
-		this[dataSource].set(key, value)
+		for (const key of keys) {
+			const dataSource = key === 'maxOperations' ? 'sparksCollector' : 'flame' // maxOperations sit on the sparksCollector
+			this[dataSource].set(key, changes[key])
 
-		if (key === 'blendMode' && value === 'screen') {
-			// this.utils.set('fadeStart', 1)
-			this.canvas.style.setProperty('mix-blend-mode', 'screen')
-			// this.canvas.style.setProperty('mix-blend-mode', 'plus-lighter')
+			if (key === 'blendMode') {
+				// this.utils.set('fadeStart', 1)
+				const blendModeValue = value === 'opaque' ? 'unset' : value // 'screen' | to try later: plus-lighter, lighten
+				this.canvas.style.setProperty('mix-blend-mode', blendModeValue)
+			}
 		}
 
-		if (key === 'blendMode' && value === 'opaque') {
-			// this.utils.set('fadeStart', 0.7)
-			this.canvas.style.setProperty('mix-blend-mode', 'unset')
-		}
-
-		if (this.GEOMETRY_KEYS.includes(key)) {
+		if (regenMatrix) {
 			this.matrix = this.#genMatrix(this.flame)
 		}
 
@@ -448,12 +456,13 @@ class FlameSystem {
 	}
 
 	start() {
-		let lastTime = 0
+		if (this.loopId !== null) return // already running
+
+		let lastTime = performance.now()
 		const frame = (timestamp) => {
-			// if (timestamp >= 300) {
-			// 	this.stop()
-			// 	return
-			// }
+			// Stop after couple frames (for testing and logging state)
+			// if (timestamp >= 300) this.stop();return;
+
 			this.loopId = requestAnimationFrame(frame)
 
 			// Throttle frames
@@ -471,6 +480,14 @@ class FlameSystem {
 	stop() {
 		cancelAnimationFrame(this.loopId)
 		this.loopId = null
+	}
+
+	destroy() {
+		this.stop()
+		this.sparksCollector = null
+		this.matrix = null
+		this.utils = null
+		this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
 	}
 
 	#draw() {
