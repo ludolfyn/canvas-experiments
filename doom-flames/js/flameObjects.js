@@ -39,7 +39,13 @@ class Utils {
 		return colors
 	}
 
-	updateMatrixPixelsAndCreateImgBuffer(matrix, buf32) {
+	updateMatrix(matrix) {
+		for (const row of matrix) {
+			for (const px of row) px.updateColor(matrix)
+		}
+	}
+
+	writeMatrixToBuffer(matrix, buf32) {
 		const colors = this.getGradientColors(matrix[0][0].colorGradient)
 
 		for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
@@ -47,14 +53,27 @@ class Utils {
 			const rowOffset = rowIndex * row.length
 
 			for (let colIndex = 0; colIndex < row.length; colIndex++) {
-				const px = row[colIndex]
-
-				px.updateColor(matrix)
-
-				buf32[rowOffset + colIndex] = colors[px.colorIndex]
+				buf32[rowOffset + colIndex] = colors[row[colIndex].colorIndex]
 			}
 		}
 	}
+
+	// updateMatrixPixelsAndCreateImgBuffer(matrix, buf32) {
+	// 	const colors = this.getGradientColors(matrix[0][0].colorGradient)
+
+	// 	for (let rowIndex = 0; rowIndex < matrix.length; rowIndex++) {
+	// 		const row = matrix[rowIndex]
+	// 		const rowOffset = rowIndex * row.length
+
+	// 		for (let colIndex = 0; colIndex < row.length; colIndex++) {
+	// 			const px = row[colIndex]
+
+	// 			px.updateColor(matrix)
+
+	// 			buf32[rowOffset + colIndex] = colors[px.colorIndex]
+	// 		}
+	// 	}
+	// }
 
 	drawImgBufferOnCanvas(matrix) {
 		const rows = matrix.length
@@ -71,7 +90,8 @@ class Utils {
 			this.buffers.set(matrix, buffer)
 		}
 
-		this.updateMatrixPixelsAndCreateImgBuffer(matrix, buffer.buf32)
+		// this.updateMatrixPixelsAndCreateImgBuffer(matrix, buffer.buf32)
+		this.writeMatrixToBuffer(matrix, buffer.buf32)
 		buffer.ctx.putImageData(buffer.imgData, 0, 0)
 
 		return buffer.canvas
@@ -417,8 +437,6 @@ class FlameSystem {
 		console.log(this)
 	}
 
-	step() {}
-
 	get(key) {
 		return this[key]
 	}
@@ -472,9 +490,21 @@ class FlameSystem {
 			if (delta < interval) return
 			lastTime = interval ? timestamp - (delta % interval) : timestamp
 
+			this.step()
 			this.#draw()
 		}
 		this.loopId = requestAnimationFrame(frame)
+	}
+
+	step() {
+		for (const matrix of this.sparksCollector.matrices) {
+			this.utils.updateMatrix(matrix)
+		}
+		this.utils.updateMatrix(this.matrix)
+
+		if (this.sparksCollector.active) {
+			this.#refreshSparksCollector()
+		}
 	}
 
 	stop() {
@@ -488,6 +518,38 @@ class FlameSystem {
 		this.matrix = null
 		this.utils = null
 		this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+	}
+
+	getFrame() {
+		const { pxSize, frameWidth, frameHeight } = this.flame
+		const cols = Math.ceil(frameWidth / pxSize)
+		const rows = Math.ceil(frameHeight / pxSize)
+
+		if (!this.frame || this.frame.width !== cols || this.frame.height !== rows) {
+			this.frame = { width: cols, height: rows, data: new Uint32Array(cols * rows) }
+		}
+		const { data } = this.frame
+		data.fill(0)
+
+		// Oldest first, active flame last
+		for (const matrix of [...this.sparksCollector.matrices, this.matrix]) {
+			const colors = this.utils.getGradientColors(matrix[0][0].colorGradient)
+
+			for (const row of matrix) {
+				for (const px of row) {
+					const color = colors[px.colorIndex]
+					if (color >>> 24 === 0) continue // fully transparent cell
+
+					const x = Math.round(px.posX / pxSize)
+					const y = Math.round(px.posY / pxSize)
+					if (x < 0 || y < 0 || x >= cols || y >= rows) continue
+
+					data[y * cols + x] = color
+				}
+			}
+		}
+
+		return this.frame
 	}
 
 	#draw() {
@@ -511,10 +573,6 @@ class FlameSystem {
 		// Active flame last
 		// this.#drawMatrix(matrix, flame, hasSparks)
 		this.#drawMatrix(matrix, flame)
-
-		if (hasSparks) {
-			this.#refreshSparksCollector()
-		}
 
 		// Set blend mode to normal so matrix borders renders normally
 		// ctx.globalCompositeOperation = 'source-over'
