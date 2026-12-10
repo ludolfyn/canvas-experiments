@@ -114,7 +114,6 @@ class FlameOptions {
 	fps = 60
 
 	// Wind
-	windSpeed = 0
 	wind = false
 	showMatrix = false
 
